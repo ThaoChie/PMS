@@ -5,6 +5,9 @@ import {
   Search,
   FolderKanban,
   Mail,
+  Loader2,
+  RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/projectStore';
 import { useAuthStore } from '../../../store/authStore';
@@ -61,6 +64,32 @@ function EmptyProjectBoardState({ onNavigate }: { onNavigate?: (screen: Screen) 
   );
 }
 
+function mapRawIssueToIssue(item: any, fallbackProjectId: string): Issue {
+  return {
+    id: String(item.id),
+    key: item.key || item.issueKey || '',
+    summary: item.summary || '',
+    description: item.description || '',
+    type: item.type,
+    status: item.status,
+    priority: item.priority,
+    assignee: item.assignee ? mapUserResponseToUser(item.assignee) : undefined,
+    reporter: mapUserResponseToUser(item.reporter),
+    labels: item.labels || [],
+    estimates: item.estimates,
+    dueDate: item.dueDate,
+    environment: item.environment,
+    attachments: item.attachments || [],
+    subtasks: item.subtasks || [],
+    linkedIssues: item.linkedIssues || [],
+    comments: item.comments || [],
+    projectId: String(item.projectId || fallbackProjectId),
+    createdAt: item.createdAt || '',
+    updatedAt: item.updatedAt || '',
+    version: item.version,
+  };
+}
+
 export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
   const { currentProject } = useProjectStore();
   const currentUser = useAuthStore((s) => s.user);
@@ -69,10 +98,16 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     effectiveRole === 'pm' ||
     effectiveRole === 'admin' ||
     currentUser?.role === 'admin';
+  const isProjectClosed = Boolean(
+    currentProject?.status === 'Closed' ||
+    (currentProject as any)?.status === 'CLOSED'
+  );
 
   const [statuses, setStatuses] = useState<WorkflowStatus[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [totalProjectIssues, setTotalProjectIssues] = useState<number>(0);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -108,35 +143,68 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
         ]);
       }
 
-      // 2. Load issues
-      const issueRes = await issueService.getIssues(currentProject.id, { page: 1, size: 100 });
-      const rawList = issueRes?.data?.content || (issueRes?.data as any) || [];
-      const list: Issue[] = Array.isArray(rawList)
-        ? rawList.map((item: any) => ({
-            id: String(item.id),
-            key: item.key || item.issueKey || '',
-            summary: item.summary || '',
-            description: item.description || '',
-            type: item.type,
-            status: item.status,
-            priority: item.priority,
-            assignee: item.assignee ? mapUserResponseToUser(item.assignee) : undefined,
-            reporter: mapUserResponseToUser(item.reporter),
-            labels: item.labels || [],
-            estimates: item.estimates,
-            dueDate: item.dueDate,
-            environment: item.environment,
-            attachments: item.attachments || [],
-            subtasks: item.subtasks || [],
-            linkedIssues: item.linkedIssues || [],
-            comments: item.comments || [],
-            projectId: String(item.projectId || currentProject.id),
-            createdAt: item.createdAt || '',
-            updatedAt: item.updatedAt || '',
-            version: item.version,
-          }))
+      // 2. Load all issues for the Kanban board
+      // Use BATCH_SIZE = 500 to fetch standard projects in 1 call, and load subsequent pages if totalPages > 1
+      const BATCH_SIZE = 500;
+      const issueRes = await issueService.getIssues(currentProject.id, {
+        page: 1,
+        size: BATCH_SIZE,
+        sort: 'updatedAt,desc',
+      });
+      const pageData = issueRes?.data;
+      const rawList: any[] = Array.isArray(pageData?.content)
+        ? pageData.content
+        : Array.isArray(pageData)
+        ? pageData
         : [];
+      const totalElements: number =
+        typeof pageData?.totalElements === 'number'
+          ? pageData.totalElements
+          : rawList.length;
+      const totalPages: number =
+        typeof pageData?.totalPages === 'number'
+          ? pageData.totalPages
+          : 1;
+
+      let allRawList = [...rawList];
+
+      // If project has more issues than BATCH_SIZE, fetch remaining pages in parallel
+      if (totalPages > 1) {
+        const remainingPromises = [];
+        for (let p = 2; p <= totalPages; p++) {
+          remainingPromises.push(
+            issueService.getIssues(currentProject.id, {
+              page: p,
+              size: BATCH_SIZE,
+              sort: 'updatedAt,desc',
+            })
+          );
+        }
+        const remainingResults = await Promise.all(remainingPromises);
+        for (const remRes of remainingResults) {
+          const content = remRes?.data?.content || (remRes?.data as any);
+          if (Array.isArray(content)) {
+            allRawList.push(...content);
+          }
+        }
+      }
+
+      // Deduplicate by key or id to avoid any duplicates
+      const seen = new Set<string>();
+      const dedupedRaw: any[] = [];
+      for (const item of allRawList) {
+        const k = String(item.key || item.issueKey || item.id);
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          dedupedRaw.push(item);
+        }
+      }
+
+      const list: Issue[] = dedupedRaw.map((item: any) =>
+        mapRawIssueToIssue(item, currentProject.id)
+      );
       setIssues(list);
+      setTotalProjectIssues(Math.max(totalElements, list.length));
     } catch (err: any) {
       setErrorMessage(err?.message || 'Không thể tải dữ liệu bảng công việc');
     } finally {
@@ -200,6 +268,7 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
   // Handle Drag & Drop with API transition and revert on failure
   async function handleDrop(targetStatusName: string) {
     setDragOver(null);
+    if (isProjectClosed) return;
     if (!draggedIssue) return;
     if (draggedIssue.status?.toLowerCase() === targetStatusName.toLowerCase()) {
       setDraggedIssue(null);
@@ -270,6 +339,35 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     }
   }
 
+  // Tải thêm công việc nếu dự án có số lượng lớn chưa tải hết
+  const handleLoadMore = async () => {
+    if (!currentProject || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = Math.floor(issues.length / 500) + 1;
+      const res = await issueService.getIssues(currentProject.id, {
+        page: nextPage,
+        size: 500,
+        sort: 'updatedAt,desc',
+      });
+      const content = res?.data?.content || (res?.data as any) || [];
+      if (Array.isArray(content) && content.length > 0) {
+        const existingKeys = new Set(issues.map((i) => i.key || i.id));
+        const newIssues = (content as any[])
+          .filter((item: any) => !existingKeys.has(item.key || item.issueKey || String(item.id)))
+          .map((item: any) => mapRawIssueToIssue(item, currentProject.id));
+        setIssues((prev) => [...prev, ...newIssues]);
+      }
+      if (typeof res?.data?.totalElements === 'number') {
+        setTotalProjectIssues(res.data.totalElements);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tải thêm công việc');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   if (!currentProject) {
     return <EmptyProjectBoardState onNavigate={onNavigate} />;
   }
@@ -278,19 +376,60 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     <div className="h-full flex flex-col bg-white overflow-hidden">
       {/* Board header */}
       <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-[#E5E5E7] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
           <h2 className="text-sm sm:text-base font-semibold text-[#1A1A1A] truncate">Bảng công việc (Kanban)</h2>
           <span className="text-xs text-[#6B6B70] truncate">
             {currentProject ? `${currentProject.name} (${currentProject.key})` : 'Dự án'}
           </span>
+          {isProjectClosed && (
+            <span
+              id="board-closed-badge"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 shrink-0"
+            >
+              <Lock className="w-3 h-3 text-amber-700" /> Dự án đã đóng (Chỉ xem)
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="text-xs text-[#6B6B70] hidden sm:inline">
-            Hiển thị {filteredIssues.length}/{issues.length} công việc
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <span className="text-xs text-[#6B6B70] hidden sm:inline" id="board-issue-count">
+            Hiển thị {filteredIssues.length}/{totalProjectIssues || issues.length} công việc
           </span>
+          {issues.length < totalProjectIssues && (
+            <button
+              type="button"
+              id="btn-board-load-more"
+              onClick={handleLoadMore}
+              disabled={loadingMore}
+              title={`Đang hiển thị ${issues.length}/${totalProjectIssues} công việc. Nhấp để tải thêm.`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[#1A1A1A] bg-[#F7F7F8] hover:bg-[#E5E5E7] border border-[#E5E5E7] rounded-lg transition-colors disabled:opacity-50"
+            >
+              {loadingMore ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Tải thêm ({issues.length}/{totalProjectIssues})</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Closed Project Alert */}
+      {isProjectClosed && (
+        <div
+          id="board-closed-alert"
+          className="mx-4 sm:mx-6 mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 shadow-xs shrink-0"
+        >
+          <Lock className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <div className="font-semibold text-amber-900">Dự án đã đóng (CLOSED) - Chế độ chỉ xem</div>
+            <p className="text-[11px] text-amber-800 mt-0.5">
+              Dự án này hiện đã ở trạng thái Đóng (CLOSED). Bảng công việc (Kanban) đang bị khóa ở chế độ chỉ xem; thao tác kéo thả chuyển trạng thái công việc đã bị vô hiệu hóa. Bạn vẫn có thể xem danh sách, lọc nhanh và mở xem chi tiết công việc.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Quick Filter Bar */}
       <div className="px-4 py-2.5 sm:px-6 border-b border-[#F0F0F2] bg-[#FAF9F6] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 text-xs">
@@ -390,23 +529,36 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
                   status={col.name as IssueStatus}
                   label={col.name}
                   issues={colIssues}
-                  isDragTarget={isDragTarget}
-                  onDragStart={(issue) => setDraggedIssue(issue)}
-                  onDragEnd={() => setDraggedIssue(null)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setDragOver(col.name);
-                  }}
-                  onDragLeave={(e) => {
-                    e.stopPropagation();
-                    setDragOver((prev) => (prev === col.name ? null : prev));
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleDrop(col.name);
-                  }}
+                  isDragTarget={!isProjectClosed && isDragTarget}
+                  isReadOnly={isProjectClosed}
+                  onDragStart={isProjectClosed ? undefined : (issue) => setDraggedIssue(issue)}
+                  onDragEnd={isProjectClosed ? undefined : () => setDraggedIssue(null)}
+                  onDragOver={
+                    isProjectClosed
+                      ? undefined
+                      : (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDragOver(col.name);
+                        }
+                  }
+                  onDragLeave={
+                    isProjectClosed
+                      ? undefined
+                      : (e) => {
+                          e.stopPropagation();
+                          setDragOver((prev) => (prev === col.name ? null : prev));
+                        }
+                  }
+                  onDrop={
+                    isProjectClosed
+                      ? undefined
+                      : (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleDrop(col.name);
+                        }
+                  }
                   onSelectIssue={(id) => {
                     const found = issues.find((x) => x.id === id);
                     onSelectIssue(found ? found.key : id);

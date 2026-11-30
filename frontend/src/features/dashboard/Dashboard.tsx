@@ -157,7 +157,7 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
         fetchDashboard(true);
         if (currentProject?.id) {
           issueService
-            .getIssues(currentProject.id, { page: 1, size: 100 })
+            .getIssues(currentProject.id, { page: 1, size: 500 })
             .then((res) => {
               const raw: any = res?.data?.content || (res?.data as any) || [];
               setProjectIssues(Array.isArray(raw) ? raw.map(mapIssue) : []);
@@ -179,7 +179,7 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
     let active = true;
     setLoadingStats(true);
     issueService
-      .getIssues(currentProject.id, { page: 1, size: 100 })
+      .getIssues(currentProject.id, { page: 1, size: 500 })
       .then((res) => {
         if (!active) return;
         const raw: any = res?.data?.content || (res?.data as any) || [];

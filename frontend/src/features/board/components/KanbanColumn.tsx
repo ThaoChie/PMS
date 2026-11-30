@@ -7,6 +7,7 @@ interface KanbanColumnProps {
   label: string;
   issues: Issue[];
   isDragTarget?: boolean;
+  isReadOnly?: boolean;
   onDragStart?: (issue: Issue) => void;
   onDragEnd?: () => void;
   onDragOver?: (e: React.DragEvent) => void;
@@ -20,6 +21,7 @@ export default function KanbanColumn({
   label,
   issues,
   isDragTarget,
+  isReadOnly = false,
   onDragStart,
   onDragEnd,
   onDragOver,
@@ -30,18 +32,24 @@ export default function KanbanColumn({
   return (
     <div
       className="flex flex-col w-[82vw] max-w-xs sm:w-72 shrink-0"
-      onDragOver={(e) => {
-        e.preventDefault();
-        onDragOver?.(e);
-      }}
-      onDragLeave={(e) => {
-        onDragLeave?.(e);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onDrop?.(e);
-      }}
+      onDragOver={
+        !isReadOnly
+          ? (e) => {
+              e.preventDefault();
+              onDragOver?.(e);
+            }
+          : undefined
+      }
+      onDragLeave={!isReadOnly ? (e) => onDragLeave?.(e) : undefined}
+      onDrop={
+        !isReadOnly
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onDrop?.(e);
+            }
+          : undefined
+      }
     >
       {/* Column header */}
       <div className="flex items-center gap-2 mb-3 px-1">
@@ -74,21 +82,33 @@ export default function KanbanColumn({
       >
         {issues.length === 0 ? (
           <div className="flex items-center justify-center h-20 text-xs text-[#C5C5C8]">
-            Kéo thả công việc vào đây
+            {isReadOnly ? 'Không có công việc' : 'Kéo thả công việc vào đây'}
           </div>
         ) : (
           issues.map((issue) => (
             <div
               key={issue.id}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('text/plain', issue.key || issue.id);
-                onDragStart?.(issue);
-              }}
-              onDragEnd={() => onDragEnd?.()}
-              className="cursor-grab active:cursor-grabbing transition-transform"
+              draggable={!isReadOnly}
+              onDragStart={
+                !isReadOnly
+                  ? (e) => {
+                      e.dataTransfer.setData('text/plain', issue.key || issue.id);
+                      onDragStart?.(issue);
+                    }
+                  : undefined
+              }
+              onDragEnd={!isReadOnly ? () => onDragEnd?.() : undefined}
+              className={
+                isReadOnly
+                  ? 'cursor-pointer transition-transform'
+                  : 'cursor-grab active:cursor-grabbing transition-transform'
+              }
             >
-              <IssueCard issue={issue} onClick={() => onSelectIssue(issue.key || issue.id)} />
+              <IssueCard
+                issue={issue}
+                isReadOnly={isReadOnly}
+                onClick={() => onSelectIssue(issue.key || issue.id)}
+              />
             </div>
           ))
         )}

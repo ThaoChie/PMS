@@ -26,10 +26,11 @@ const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
 
 interface IssueCardProps {
   issue: Issue;
+  isReadOnly?: boolean;
   onClick: () => void;
 }
 
-export default function IssueCard({ issue, onClick }: IssueCardProps) {
+export default function IssueCard({ issue, isReadOnly = false, onClick }: IssueCardProps) {
   const typeCfg = TYPE_CONFIG[issue.type] || { label: issue.type || 'Task', color: 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]' };
   const isBug = issue.type?.toUpperCase() === 'BUG' || issue.type === 'Bug';
 
@@ -59,7 +60,9 @@ export default function IssueCard({ issue, onClick }: IssueCardProps) {
             {issue.key}
           </span>
         </div>
-        <GripVertical className="w-3.5 h-3.5 text-[#D1D1D3] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+        {!isReadOnly && (
+          <GripVertical className="w-3.5 h-3.5 text-[#D1D1D3] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+        )}
       </div>
 
       {/* Summary */}
