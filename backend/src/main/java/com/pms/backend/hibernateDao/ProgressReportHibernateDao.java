@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -32,7 +33,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             metric = "issues";
         }
 
-        LocalDateTime endOfTo = to.atTime(23, 59, 59);
+        LocalDateTime endOfTo = to.atTime(LocalTime.MAX);
 
         // Query issues in project created on or before endOfTo, and not deleted before from
         CriteriaBuilder cb = em().getCriteriaBuilder();
@@ -85,8 +86,12 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
         if (totalDays <= 0) totalDays = 1;
 
         // Calculate initial scope at start date
+        LocalDateTime endOfFrom = from.atTime(LocalTime.MAX);
         double initialTotalScope = 0;
         for (Issue issue : issues) {
+            if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfFrom)) {
+                continue;
+            }
             LocalDate createdDate = issue.getCreatedAt() != null ? issue.getCreatedAt().toLocalDate() : from;
             if (!createdDate.isAfter(from)) {
                 double weight = useHours
@@ -97,8 +102,11 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             }
         }
         if (initialTotalScope == 0) {
-            // fallback to total scope across all issues
+            // fallback to total scope across active issues as of endOfTo
             for (Issue issue : issues) {
+                if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfTo)) {
+                    continue;
+                }
                 double weight = useHours
                         ? (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0
                                 ? issue.getOriginalEstimateMin() / 60.0 : 1.0)
@@ -115,7 +123,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
         LocalDate cur = from;
         int dayIndex = 0;
         while (!cur.isAfter(to)) {
-            LocalDateTime endOfDay = cur.atTime(23, 59, 59);
+            LocalDateTime endOfDay = cur.atTime(LocalTime.MAX);
             double dayTotalScope = 0;
             double dayCompleted = 0;
             double dayRemaining = 0;
@@ -126,8 +134,8 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
                 if (createdDate.isAfter(cur)) {
                     continue;
                 }
-                // If deleted before this day, ignore
-                if (issue.getDeletedAt() != null && issue.getDeletedAt().isBefore(cur.atStartOfDay())) {
+                // If deleted on or before this day (up to endOfDay), ignore
+                if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfDay)) {
                     continue;
                 }
 
