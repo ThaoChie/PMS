@@ -1,8 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
+  executePendingBoardTransition,
   findTransitionForTargetStatus,
   type TransitionOptionLike,
 } from '../features/board/utils/boardTransition';
+import {
+  extractTransitionErrorMessage,
+  submitTransitionWithGuard,
+} from '../features/workflow/utils/transitionSubmit';
 
 describe('boardTransition', () => {
   it('returns undefined when To Do has no transition to Done (blocks PM direct drag)', () => {
@@ -49,5 +54,106 @@ describe('boardTransition', () => {
 
     const matched = findTransitionForTargetStatus(transitions, 'In Progress');
     expect((matched as any)?.requiredFields).toBeUndefined();
+  });
+
+  it('submitTransitionWithGuard keeps modal open, formats error, and allows retry when API fails', async () => {
+    let submitting = false;
+    let errorMsg: string | null = null;
+
+    const ok = await submitTransitionWithGuard({
+      isSubmitting: submitting,
+      setSubmitting: (v) => {
+        submitting = v;
+      },
+      setErrorMsg: (m) => {
+        errorMsg = m;
+      },
+      execute: async () => {
+        expect(submitting).toBe(true);
+        throw new Error('Network Error');
+      },
+    });
+
+    expect(ok).toBe(false);
+    expect(submitting).toBe(false);
+    expect(errorMsg).toBe('Mất kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.');
+
+    const blocked = await submitTransitionWithGuard({
+      isSubmitting: true,
+      setSubmitting: () => {},
+      setErrorMsg: () => {},
+      execute: async () => {
+        throw new Error('Should not execute while already submitting');
+      },
+    });
+    expect(blocked).toBe(false);
+
+    expect(extractTransitionErrorMessage({ response: { data: { message: 'Dự án đã đóng' } } })).toBe(
+      'Dự án đã đóng',
+    );
+  });
+
+  it('executePendingBoardTransition keeps modal open without reload on failure and reloads once after slow success', async () => {
+    const closeModal = vi.fn();
+    const applyOptimisticMove = vi.fn();
+    const notifySuccess = vi.fn();
+    const reloadBoard = vi.fn();
+
+    // Case A: API error -> modal remains open, no move/toast/reload
+    await expect(
+      executePendingBoardTransition({
+        issueKey: 'DEBUG-10',
+        transitionId: 99,
+        toStatus: 'Done',
+        targetCategory: 'DONE',
+        fields: { resolution: 'Fixed' },
+        comment: 'Long note preserved',
+        executeTransitionFn: async () => {
+          throw new Error('Network Error');
+        },
+        applyOptimisticMove,
+        closeModal,
+        notifySuccess,
+        reloadBoard,
+      }),
+    ).rejects.toThrow('Network Error');
+
+    expect(closeModal).not.toHaveBeenCalled();
+    expect(applyOptimisticMove).not.toHaveBeenCalled();
+    expect(notifySuccess).not.toHaveBeenCalled();
+    expect(reloadBoard).not.toHaveBeenCalled();
+
+    // Case B: Slow async resolution -> stays open until resolved, then moves card, closes, notifies, reloads once
+    let resolveApi!: () => void;
+    const apiPromise = new Promise<void>((res) => {
+      resolveApi = res;
+    });
+
+    const pendingPromise = executePendingBoardTransition({
+      issueKey: 'DEBUG-10',
+      transitionId: 99,
+      toStatus: 'Done',
+      targetCategory: 'DONE',
+      fields: { resolution: 'Fixed' },
+      comment: 'Done cleanly',
+      executeTransitionFn: () => apiPromise,
+      applyOptimisticMove,
+      closeModal,
+      notifySuccess,
+      reloadBoard,
+    });
+
+    // Still in-flight: modal must not close yet
+    expect(closeModal).not.toHaveBeenCalled();
+    expect(reloadBoard).not.toHaveBeenCalled();
+
+    resolveApi();
+    await pendingPromise;
+
+    expect(applyOptimisticMove).toHaveBeenCalledTimes(1);
+    expect(applyOptimisticMove).toHaveBeenCalledWith('DEBUG-10', 'Done', 'DONE');
+    expect(closeModal).toHaveBeenCalledTimes(1);
+    expect(notifySuccess).toHaveBeenCalledTimes(1);
+    expect(reloadBoard).toHaveBeenCalledTimes(1);
   });
 });

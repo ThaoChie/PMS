@@ -112,6 +112,7 @@ export default function IssueDetailDrawer({
         description: raw.description || '',
         type: raw.type,
         status: raw.status,
+        statusCategory: raw.statusCategory,
         priority: raw.priority,
         assignee: raw.assignee ? mapUserResponseToUser(raw.assignee) : undefined,
         reporter: mapUserResponseToUser(raw.reporter),
@@ -216,7 +217,13 @@ export default function IssueDetailDrawer({
 
   if (!issue) return null;
 
-  async function handleExecuteTransition(transition: any, fields?: Record<string, any>, comment?: string, sendEmail?: boolean) {
+  async function handleExecuteTransition(
+    transition: any,
+    fields?: Record<string, any>,
+    comment?: string,
+    sendEmail?: boolean,
+    rethrowOnError = false,
+  ) {
     if (!issue) return;
     const reqField = (transition.requiredFields || transition.requiresField || '').trim();
     if (reqField && !fields) {
@@ -235,8 +242,11 @@ export default function IssueDetailDrawer({
     } catch (err: any) {
       if (isConcurrentModificationError(err)) {
         setConcurrentConflict(true);
-      } else {
+      } else if (!rethrowOnError) {
         setErrorMessage(err?.response?.data?.message || err?.message || 'Chuyển trạng thái thất bại');
+      }
+      if (rethrowOnError) {
+        throw err;
       }
     } finally {
       isSelfUpdatingRef.current = false;
@@ -1018,10 +1028,10 @@ export default function IssueDetailDrawer({
           }}
           canSendFeedbackEmail={isPmOrAdmin}
           onClose={() => setPendingTransition(null)}
-          onExecute={(fields, comment, sendEmail) => {
+          onExecute={async (fields, comment, sendEmail) => {
             const trans = pendingTransition;
+            await handleExecuteTransition(trans, fields, comment, sendEmail, true);
             setPendingTransition(null);
-            handleExecuteTransition(trans, fields, comment, sendEmail);
           }}
         />
       )}

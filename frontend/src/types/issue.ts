@@ -9,6 +9,7 @@ export interface SubTask {
   key: string;
   summary: string;
   status: IssueStatus;
+  statusCategory?: string;
   assignee?: User;
   dueDate?: string;
 }
@@ -70,6 +71,7 @@ export interface Issue {
   description: string;
   type: IssueType;
   status: IssueStatus;
+  statusCategory?: string;
   priority: Priority;
   assignee?: User;
   reporter: User;
@@ -122,7 +124,7 @@ export interface CustomFieldValue {
   value?: string;
 }
 
-export type QuickFilter = 'my-issues' | 'recently-updated' | 'reported-by-me' | 'critical' | string;
+export type QuickFilter = 'MY_OPEN' | 'WATCHING' | 'my-issues' | 'recently-updated' | 'reported-by-me' | 'critical' | string;
 
 export interface IssueStatusHistoryItem {
   id: number | string;

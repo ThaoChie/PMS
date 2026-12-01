@@ -1,6 +1,7 @@
 import axiosClient from '../api/axiosClient';
 import type { ApiResponse, PageWrapper, Issue, IssueType, Priority, SubTask } from '../types';
 import { notifyIssueChanged } from '../utils/issueEvents';
+import { collectAllPages } from '../utils/pagination';
 
 export const issueService = {
   async getIssues(
@@ -31,6 +32,24 @@ export const issueService = {
       res.data.page += 1;
     }
     return res;
+  },
+
+  async getAllIssues(
+    projectId: string,
+    params?: {
+      sort?: string;
+      type?: IssueType;
+      priority?: Priority;
+      status?: string;
+      assigneeId?: string;
+      batchSize?: number;
+    },
+  ): Promise<{ items: Issue[]; totalElements: number }> {
+    const { batchSize, ...queryParams } = params ?? {};
+    return collectAllPages<Issue>(
+      (page, size) => issueService.getIssues(projectId, { ...queryParams, page, size }),
+      { batchSize },
+    );
   },
 
   async getIssue(issueKey: string): Promise<ApiResponse<Issue>> {

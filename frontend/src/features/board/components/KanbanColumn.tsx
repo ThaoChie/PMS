@@ -2,12 +2,24 @@ import React from 'react';
 import type { Issue, IssueStatus } from '../../../types';
 import IssueCard from './IssueCard';
 
+export function getKanbanEmptyColumnText(
+  isReadOnly: boolean,
+  hasBoardIssues: boolean,
+): string {
+  if (isReadOnly || !hasBoardIssues) {
+    return 'Không có công việc';
+  }
+  return 'Kéo thả công việc vào đây';
+}
+
 interface KanbanColumnProps {
   status: IssueStatus;
   label: string;
   issues: Issue[];
+  doneStatusNames?: ReadonlySet<string>;
   isDragTarget?: boolean;
   isReadOnly?: boolean;
+  hasBoardIssues?: boolean;
   onDragStart?: (issue: Issue) => void;
   onDragEnd?: () => void;
   onDragOver?: (e: React.DragEvent) => void;
@@ -20,8 +32,10 @@ export default function KanbanColumn({
   status,
   label,
   issues,
+  doneStatusNames,
   isDragTarget,
   isReadOnly = false,
+  hasBoardIssues = true,
   onDragStart,
   onDragEnd,
   onDragOver,
@@ -82,7 +96,7 @@ export default function KanbanColumn({
       >
         {issues.length === 0 ? (
           <div className="flex items-center justify-center h-20 text-xs text-[#C5C5C8]">
-            {isReadOnly ? 'Không có công việc' : 'Kéo thả công việc vào đây'}
+            {getKanbanEmptyColumnText(isReadOnly, hasBoardIssues)}
           </div>
         ) : (
           issues.map((issue) => (
@@ -106,6 +120,7 @@ export default function KanbanColumn({
             >
               <IssueCard
                 issue={issue}
+                doneStatusNames={doneStatusNames}
                 isReadOnly={isReadOnly}
                 onClick={() => onSelectIssue(issue.key || issue.id)}
               />

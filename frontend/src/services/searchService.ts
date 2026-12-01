@@ -1,5 +1,6 @@
 import axiosClient from '../api/axiosClient';
 import type { ApiResponse, PageWrapper, Issue, QuickFilter } from '../types';
+import { collectAllPages } from '../utils/pagination';
 
 /**
  * Tiêu chí tìm kiếm — khớp đúng `IssueSearchRequest` của backend
@@ -43,6 +44,16 @@ export const searchService = {
       res.data.page += 1;
     }
     return res;
+  },
+
+  async searchAllIssues(
+    criteria: IssueSearchCriteria,
+    batchSize?: number,
+  ): Promise<{ items: Issue[]; totalElements: number }> {
+    return collectAllPages<Issue>(
+      (page, size) => searchService.searchIssues(criteria, page, size),
+      { batchSize },
+    );
   },
 
   async quickSearch(keyword: string): Promise<ApiResponse<PageWrapper<Issue>>> {

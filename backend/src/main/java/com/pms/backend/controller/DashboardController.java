@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -31,7 +32,9 @@ public class DashboardController {
     }
 
     @GetMapping
-    public ApiResponse<DashboardResponse> getDashboard() {
-        return ApiResponse.success(dashboardService.getDashboard(getCurrentUser()));
+    public ApiResponse<DashboardResponse> getDashboard(
+            @RequestParam(required = false) Long projectId
+    ) {
+        return ApiResponse.success(dashboardService.getDashboard(getCurrentUser(), projectId));
     }
 }

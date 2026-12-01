@@ -10,11 +10,12 @@ import { computeWorkflowWarnings } from '../utils/workflowWarnings';
 import { formatWorkflowErrorMessage } from '../utils/workflowErrors';
 import { computeWorkflowPermissions } from '../utils/workflowPermission';
 import {
-  NODE_Y,
   NODE_W,
   NODE_H,
   getDisplayStatusName,
   computeWorkflowCanvasLayout,
+  computeTransitionGeometries,
+  getTransitionKey,
 } from '../utils/workflowCanvas';
 
 const DEFAULT_WORKFLOW_STATUSES: WorkflowStatus[] = [
@@ -35,17 +36,30 @@ const DEFAULT_WORKFLOW_TRANSITIONS: WorkflowTransition[] = [
 interface ArrowProps {
   startX: number;
   endX: number;
+  nodeY: number;
+  curveOffset: number;
+  label?: string;
   isApproval: boolean;
   requiresField?: string | null;
   isSelected: boolean;
   onClick: () => void;
 }
 
-function Arrow({ startX, endX, isApproval, requiresField, isSelected, onClick }: ArrowProps) {
+function Arrow({
+  startX,
+  endX,
+  nodeY,
+  curveOffset,
+  label,
+  isApproval,
+  requiresField,
+  isSelected,
+  onClick,
+}: ArrowProps) {
   const isForward = endX > startX;
-  const sy = isForward ? NODE_Y + NODE_H : NODE_Y;
-  const ey = isForward ? NODE_Y + NODE_H : NODE_Y;
-  const midY = isForward ? sy + 32 : sy - 32;
+  const sy = isForward ? nodeY + NODE_H : nodeY;
+  const ey = isForward ? nodeY + NODE_H : nodeY;
+  const midY = isForward ? sy + curveOffset : sy - curveOffset;
 
   const d = `M ${startX} ${sy} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${ey}`;
   const color = isApproval ? '#E53E3E' : '#C5C5C8';
@@ -53,16 +67,19 @@ function Arrow({ startX, endX, isApproval, requiresField, isSelected, onClick }:
 
   return (
     <g onClick={onClick} style={{ cursor: 'pointer' }}>
+      {label && <title>{label}</title>}
+      {/* Vùng bấm vô hình rộng hơn giúp dễ click chọn mũi tên */}
+      <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
       <path
         d={d}
         fill="none"
         stroke={isSelected ? selectedColor : color}
-        strokeWidth={isSelected ? 2 : 1.5}
+        strokeWidth={isSelected ? 2.25 : 1.5}
         strokeDasharray={requiresField ? '4 2' : undefined}
       />
       <polygon
-        points={`${endX},${ey} ${endX - 5},${ey + (isForward ? -8 : 8)} ${endX + 5},${
-          ey + (isForward ? -8 : 8)
+        points={`${endX},${ey} ${endX - 4.5},${ey + (isForward ? 7 : -7)} ${endX + 4.5},${
+          ey + (isForward ? 7 : -7)
         }`}
         fill={isSelected ? selectedColor : color}
       />
@@ -171,6 +188,12 @@ export default function WorkflowSettings() {
       setLoading(false);
     }
   }, [currentProject]);
+
+  useEffect(() => {
+    setSelectedTransition(null);
+    setSaveSuccess(false);
+    setErrorMessage(null);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     loadWorkflow();
@@ -396,7 +419,11 @@ export default function WorkflowSettings() {
     }
   }
 
-  const { svgW, svgH, getNodeX } = computeWorkflowCanvasLayout(statuses.length);
+  const { svgW, svgH, nodeY, getNodeX } = computeWorkflowCanvasLayout(statuses.length);
+  const transitionGeometries = useMemo(
+    () => computeTransitionGeometries(statuses, transitions, getNodeX),
+    [statuses, transitions, getNodeX]
+  );
 
   return (
     <div className="h-full overflow-y-auto bg-[#FAFAFA]">
@@ -534,36 +561,42 @@ export default function WorkflowSettings() {
             </div>
             <div className="p-5 overflow-x-auto">
               <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="min-w-[600px]">
-                {/* Transitions */}
-                {transitions.map((t) => {
-                  if (!t?.from || !t?.to) return null;
-                  const fromIdx = statuses.findIndex((s) => (s.name || '').trim().toLowerCase() === t.from.trim().toLowerCase());
-                  const toIdx = statuses.findIndex((s) => (s.name || '').trim().toLowerCase() === t.to.trim().toLowerCase());
-                  if (fromIdx < 0 || toIdx < 0) return null;
-
-                  const startX = getNodeX(fromIdx) + NODE_W / 2;
-                  const endX = getNodeX(toIdx) + NODE_W / 2;
-
-                  return (
+                {/* Transitions (vẽ đường đang chọn sau cùng để nổi lên trên) */}
+                {[...transitions]
+                  .map((t, idx) => {
+                    const key = getTransitionKey(t, idx);
+                    const geo = transitionGeometries.get(key);
+                    if (!geo) return null;
+                    const isSelected = Boolean(
+                      currentSelectedTransition &&
+                        ((t.id &&
+                          currentSelectedTransition.id &&
+                          String(t.id) === String(currentSelectedTransition.id)) ||
+                          (t.from &&
+                            t.to &&
+                            currentSelectedTransition.from &&
+                            currentSelectedTransition.to &&
+                            t.from.trim().toLowerCase() === currentSelectedTransition.from.trim().toLowerCase() &&
+                            t.to.trim().toLowerCase() === currentSelectedTransition.to.trim().toLowerCase()))
+                    );
+                    return { t, key, geo, isSelected };
+                  })
+                  .filter((item): item is NonNullable<typeof item> => Boolean(item))
+                  .sort((a, b) => Number(a.isSelected) - Number(b.isSelected))
+                  .map(({ t, key, geo, isSelected }) => (
                     <Arrow
-                      key={t.id}
-                      startX={startX}
-                      endX={endX}
+                      key={key}
+                      startX={geo.startX}
+                      endX={geo.endX}
+                      nodeY={nodeY}
+                      curveOffset={geo.curveOffset}
+                      label={`${t.from} → ${t.to}${t.isApprovalStep ? ' (Duyệt PM)' : ''}`}
                       isApproval={t.isApprovalStep}
                       requiresField={t.requiresField}
-                      isSelected={
-                        Boolean(
-                          currentSelectedTransition &&
-                            ((t.id && currentSelectedTransition.id && String(t.id) === String(currentSelectedTransition.id)) ||
-                              (t.from && t.to && currentSelectedTransition.from && currentSelectedTransition.to &&
-                               t.from.trim().toLowerCase() === currentSelectedTransition.from.trim().toLowerCase() &&
-                               t.to.trim().toLowerCase() === currentSelectedTransition.to.trim().toLowerCase()))
-                        )
-                      }
+                      isSelected={isSelected}
                       onClick={() => setSelectedTransition(t)}
                     />
-                  );
-                })}
+                  ))}
 
                 {/* Status nodes */}
                 {statuses.map((status, idx) => {
@@ -576,7 +609,7 @@ export default function WorkflowSettings() {
                       <title>{status.name}</title>
                       <rect
                         x={x}
-                        y={NODE_Y}
+                        y={nodeY}
                         width={NODE_W}
                         height={NODE_H}
                         rx={8}
@@ -587,13 +620,13 @@ export default function WorkflowSettings() {
                       {/* Step index badge */}
                       <circle
                         cx={x + 16}
-                        cy={NODE_Y + NODE_H / 2}
+                        cy={nodeY + NODE_H / 2}
                         r={8.5}
                         fill="#F0F0F1"
                       />
                       <text
                         x={x + 16}
-                        y={NODE_Y + NODE_H / 2 + 3}
+                        y={nodeY + NODE_H / 2 + 3}
                         textAnchor="middle"
                         fontSize={9}
                         fontFamily="Inter, sans-serif"
@@ -604,7 +637,7 @@ export default function WorkflowSettings() {
                       </text>
                       <text
                         x={textCenterX}
-                        y={NODE_Y + NODE_H / 2 + 4}
+                        y={nodeY + NODE_H / 2 + 4}
                         textAnchor="middle"
                         fontSize={10.5}
                         fontFamily="Inter, sans-serif"

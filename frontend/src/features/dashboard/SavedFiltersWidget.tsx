@@ -1,11 +1,23 @@
 import React from 'react';
 import { Bookmark, ArrowRight } from 'lucide-react';
 import type { SavedFilter } from '../../types';
+import { formatSendHour } from '../filters/utils/digestSchedule';
 
 interface SavedFiltersWidgetProps {
   filters?: SavedFilter[];
   onNavigate?: (screen: any) => void;
   onSelectFilter?: (filterId: string) => void;
+}
+
+export function formatEmailFrequencyBadge(
+  frequency?: string | null,
+  sendHour?: number | null,
+): string {
+  const norm = String(frequency || '').trim().toLowerCase();
+  const hourSuffix = typeof sendHour === 'number' ? ` · ${formatSendHour(sendHour)}` : '';
+  if (norm === 'daily') return `email hàng ngày${hourSuffix}`;
+  if (norm === 'weekly') return `email hàng tuần${hourSuffix}`;
+  return 'đã đăng ký email';
 }
 
 export const SavedFiltersWidget: React.FC<SavedFiltersWidgetProps> = ({
@@ -56,8 +68,8 @@ export const SavedFiltersWidget: React.FC<SavedFiltersWidgetProps> = ({
                 </p>
               </div>
               {f.emailSubscription && (
-                <span className="text-[10px] text-[#6B6B70] bg-[#F7F7F8] border border-[#E5E5E7] px-1.5 py-0.5 rounded">
-                  {f.frequency === 'daily' ? 'email hàng ngày' : 'email hàng tuần'}
+                <span className="text-[10px] text-[#6B6B70] bg-[#F7F7F8] border border-[#E5E5E7] px-1.5 py-0.5 rounded shrink-0">
+                  {formatEmailFrequencyBadge(f.frequency, f.sendHour)}
                 </span>
               )}
             </div>

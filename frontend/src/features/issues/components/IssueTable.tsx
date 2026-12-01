@@ -8,19 +8,10 @@ import {
   getMissingQuickSubtaskFieldError,
   isQuickSubtaskFormValid,
 } from '../utils/createIssueValidation';
-
-const PRIORITY_BADGE: Record<string, string> = {
-  Critical: 'text-[#E53E3E] bg-[#FDECEC]',
-  CRITICAL: 'text-[#E53E3E] bg-[#FDECEC]',
-  HIGHEST: 'text-[#E53E3E] bg-[#FDECEC]',
-  High: 'text-[#1A1A1A] bg-[#F7F7F8]',
-  HIGH: 'text-[#1A1A1A] bg-[#F7F7F8]',
-  Medium: 'text-[#6B6B70] bg-[#F7F7F8]',
-  MEDIUM: 'text-[#6B6B70] bg-[#F7F7F8]',
-  Low: 'text-[#9B9B9F] bg-[#F7F7F8]',
-  LOW: 'text-[#9B9B9F] bg-[#F7F7F8]',
-  LOWEST: 'text-[#9B9B9F] bg-[#F7F7F8]',
-};
+import { isDueDateOverdue } from '../../../utils/dateUtils';
+import { isIssueDone } from '../../dashboard/dashboardStats';
+import { paginateItems } from '../../../utils/pagination';
+import { getPriorityDisplay } from '../../../constants/enums';
 
 const STATUS_BADGE: Record<string, string> = {
   'To Do': 'text-gray-700 bg-gray-100 border-gray-300',
@@ -52,6 +43,23 @@ export function getSubtaskToggleTooltip(childCount: number, isExpanded: boolean)
   return isExpanded ? 'Thu gọn' : 'Xem sub-task (0)';
 }
 
+export function filterTopLevelIssues(issues: ReadonlyArray<Issue>): Issue[] {
+  return issues.filter((issue) => {
+    const isSubtask = issue.type?.toUpperCase() === 'SUB_TASK' || issue.type === 'Sub-task';
+    if (isSubtask && (issue.parentId || issue.parentKey || issue.epicId || issue.epicLink)) {
+      const parentInList = issues.some(
+        (p) =>
+          (issue.parentId && String(p.id) === String(issue.parentId)) ||
+          (issue.parentKey && p.key === issue.parentKey) ||
+          (issue.epicId && String(p.id) === String(issue.epicId)) ||
+          (issue.epicLink && p.key === issue.epicLink),
+      );
+      if (parentInList) return false;
+    }
+    return true;
+  });
+}
+
 interface IssueTableProps {
   issues: Issue[];
   sortField: SortField;
@@ -63,6 +71,8 @@ interface IssueTableProps {
   projectId?: string;
   members?: Array<{ id: string; name: string }>;
   onRefresh?: () => void;
+  page?: number;
+  pageSize?: number;
 }
 
 export default function IssueTable({
@@ -76,6 +86,8 @@ export default function IssueTable({
   projectId,
   members = [],
   onRefresh,
+  page = 1,
+  pageSize = 0,
 }: IssueTableProps) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [addingSubtaskFor, setAddingSubtaskFor] = useState<string | null>(null);
@@ -220,6 +232,7 @@ export default function IssueTable({
           summary: item.summary,
           type: item.type,
           status: item.status,
+          statusCategory: item.statusCategory,
           assignee: item.assignee
             ? {
                 name: item.assignee.name || item.assignee.email,
@@ -237,20 +250,9 @@ export default function IssueTable({
   }
 
   // Filter top level issues: subtasks whose parent is present in the table will be rendered nested under parent
-  const topLevelIssues = issues.filter((issue) => {
-    const isSubtask = issue.type?.toUpperCase() === 'SUB_TASK' || issue.type === 'Sub-task';
-    if (isSubtask && (issue.parentId || issue.parentKey || issue.epicId || issue.epicLink)) {
-      const parentInList = issues.some(
-        (p) =>
-          (issue.parentId && String(p.id) === String(issue.parentId)) ||
-          (issue.parentKey && p.key === issue.parentKey) ||
-          (issue.epicId && String(p.id) === String(issue.epicId)) ||
-          (issue.epicLink && p.key === issue.epicLink)
-      );
-      if (parentInList) return false;
-    }
-    return true;
-  });
+  const topLevelIssues = filterTopLevelIssues(issues);
+  const visibleIssues =
+    pageSize > 0 ? paginateItems(topLevelIssues, page, pageSize).items : topLevelIssues;
 
   return (
     <div className="flex-1 overflow-x-auto overflow-y-auto bg-white">
@@ -283,7 +285,7 @@ export default function IssueTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-[#F0F0F1]">
-          {topLevelIssues.length === 0 ? (
+          {visibleIssues.length === 0 ? (
             <tr>
               <td colSpan={8} className="py-16 text-center">
                 <p className="text-sm text-[#6B6B70]">Không có công việc nào khớp với bộ lọc</p>
@@ -299,7 +301,7 @@ export default function IssueTable({
               </td>
             </tr>
           ) : (
-            topLevelIssues.map((issue) => {
+            visibleIssues.map((issue) => {
               const issueKey = issue.key || issue.id;
               const isEpic = issue.type?.toUpperCase() === 'EPIC';
               const canHaveSubtasks =
@@ -362,19 +364,22 @@ export default function IssueTable({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                          PRIORITY_BADGE[issue.priority] || PRIORITY_BADGE['Medium']
-                        }`}
-                      >
-                        {issue.priority}
-                      </span>
+                      {(() => {
+                        const priorityCfg = getPriorityDisplay(issue.priority);
+                        return (
+                          <span
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
+                          >
+                            {priorityCfg.label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3">
                       {issue.dueDate ? (
                         <span
                           className={`text-xs ${
-                            new Date(issue.dueDate) < new Date()
+                            isDueDateOverdue(issue.dueDate) && !isIssueDone(issue)
                               ? 'text-[#E53E3E] font-medium'
                               : 'text-[#6B6B70]'
                           }`}
@@ -673,19 +678,22 @@ export default function IssueTable({
                           )}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span
-                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                              PRIORITY_BADGE[child.priority] || PRIORITY_BADGE['Medium']
-                            }`}
-                          >
-                            {child.priority}
-                          </span>
+                          {(() => {
+                            const priorityCfg = getPriorityDisplay(child.priority);
+                            return (
+                              <span
+                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
+                              >
+                                {priorityCfg.label}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-2.5">
                           {child.dueDate ? (
                             <span
                               className={`text-xs ${
-                                new Date(child.dueDate) < new Date()
+                                isDueDateOverdue(child.dueDate) && !isIssueDone(child)
                                   ? 'text-[#E53E3E] font-medium'
                                   : 'text-[#6B6B70]'
                               }`}

@@ -19,10 +19,12 @@ import com.pms.backend.model.FilterSubscription;
 import com.pms.backend.model.ProjectMember;
 import com.pms.backend.model.SavedFilter;
 import com.pms.backend.model.User;
+import com.pms.backend.util.DigestScheduleHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -56,7 +58,8 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
             Optional<FilterSubscription> sub = subscriptionRepository.findByFilterIdAndUserId(filter.getId(), currentUser.getId());
             boolean subscribed = sub.isPresent();
             String freq = sub.map(FilterSubscription::getFrequency).orElse(null);
-            responses.add(SavedFilterResponse.from(filter, objectMapper, subscribed, freq));
+            Integer sendHour = sub.map(FilterSubscription::getSendHour).orElse(null);
+            responses.add(SavedFilterResponse.from(filter, objectMapper, subscribed, freq, sendHour));
         }
 
         return responses;
@@ -74,7 +77,13 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
         }
 
         Optional<FilterSubscription> sub = subscriptionRepository.findByFilterIdAndUserId(filter.getId(), currentUser.getId());
-        return SavedFilterResponse.from(filter, objectMapper, sub.isPresent(), sub.map(FilterSubscription::getFrequency).orElse(null));
+        return SavedFilterResponse.from(
+                filter,
+                objectMapper,
+                sub.isPresent(),
+                sub.map(FilterSubscription::getFrequency).orElse(null),
+                sub.map(FilterSubscription::getSendHour).orElse(null)
+        );
     }
 
     @Transactional
@@ -105,21 +114,25 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
 
         boolean subscribed = false;
         String frequency = null;
+        Integer resolvedSendHour = null;
         if (Boolean.TRUE.equals(request.getEmailSubscription())) {
             frequency = (request.getFrequency() != null && !request.getFrequency().isBlank()) ?
                     request.getFrequency().toUpperCase() : "DAILY";
             validateFrequency(frequency);
+            int hourVn = DigestScheduleHelper.normalizeSendHour(request.getSendHour());
             FilterSubscription sub = new FilterSubscription(
                     saved,
                     currentUser,
                     frequency,
-                    calculateNextRun(frequency)
+                    calculateNextRun(frequency, hourVn)
             );
+            sub.setSendHour(hourVn);
             subscriptionRepository.save(sub);
             subscribed = true;
+            resolvedSendHour = hourVn;
         }
 
-        return SavedFilterResponse.from(saved, objectMapper, subscribed, frequency);
+        return SavedFilterResponse.from(saved, objectMapper, subscribed, frequency, resolvedSendHour);
     }
 
     @Transactional
@@ -158,8 +171,18 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
         filter.setUpdatedAt(LocalDateTime.now());
         SavedFilter saved = filterRepository.save(filter);
 
+        if (request.getSharedWithUserIds() != null) {
+            pruneRevokedSubscriptions(saved);
+        }
+
         Optional<FilterSubscription> sub = subscriptionRepository.findByFilterIdAndUserId(saved.getId(), currentUser.getId());
-        return SavedFilterResponse.from(saved, objectMapper, sub.isPresent(), sub.map(FilterSubscription::getFrequency).orElse(null));
+        return SavedFilterResponse.from(
+                saved,
+                objectMapper,
+                sub.isPresent(),
+                sub.map(FilterSubscription::getFrequency).orElse(null),
+                sub.map(FilterSubscription::getSendHour).orElse(null)
+        );
     }
 
     @Transactional
@@ -187,6 +210,7 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
             filter.getSharedUsers().clear();
             filter.setIsShared(false);
             filterRepository.save(filter);
+            pruneRevokedSubscriptions(filter);
             return;
         }
 
@@ -197,10 +221,29 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
         filter.getSharedUsers().addAll(targetUsers);
         filter.setIsShared(true);
         filterRepository.save(filter);
+        pruneRevokedSubscriptions(filter);
+    }
+
+    private void pruneRevokedSubscriptions(SavedFilter filter) {
+        List<FilterSubscription> subscriptions = subscriptionRepository.findByFilterId(filter.getId());
+        if (subscriptions == null || subscriptions.isEmpty()) {
+            return;
+        }
+        List<FilterSubscription> revoked = subscriptions.stream()
+                .filter(sub -> sub.getUser() == null || !filter.isAccessibleBy(sub.getUser().getId()))
+                .collect(Collectors.toList());
+        if (!revoked.isEmpty()) {
+            subscriptionRepository.deleteAll(revoked);
+        }
     }
 
     @Transactional
     public void updateSubscription(Long filterId, String frequency, User currentUser) {
+        updateSubscription(filterId, frequency, null, currentUser);
+    }
+
+    @Transactional
+    public void updateSubscription(Long filterId, String frequency, Integer sendHour, User currentUser) {
         SavedFilter filter = filterRepository.findById(filterId)
                 .orElseThrow(() -> new ResourceNotFoundException("Saved filter not found: " + filterId));
 
@@ -212,12 +255,16 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
 
         String normFreq = frequency != null ? frequency.trim().toUpperCase() : "DAILY";
         validateFrequency(normFreq);
+        int hourVn = DigestScheduleHelper.normalizeSendHour(sendHour);
+        LocalDateTime nextRun = calculateNextRun(normFreq, hourVn);
 
         FilterSubscription subscription = subscriptionRepository.findByFilterIdAndUserId(filterId, currentUser.getId())
-                .orElse(new FilterSubscription(filter, currentUser, normFreq, calculateNextRun(normFreq)));
+                .orElse(new FilterSubscription(filter, currentUser, normFreq, nextRun));
 
         subscription.setFrequency(normFreq);
-        subscription.setNextRunAt(calculateNextRun(normFreq));
+        subscription.setSendHour(hourVn);
+        subscription.setNextRunAt(nextRun);
+        subscription.setRetryCount(0);
         subscription.setUpdatedAt(LocalDateTime.now());
         subscriptionRepository.save(subscription);
     }
@@ -300,10 +347,12 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
         }
     }
 
-    private LocalDateTime calculateNextRun(String frequency) {
-        if ("WEEKLY".equalsIgnoreCase(frequency)) {
-            return LocalDateTime.now().plusDays(7);
-        }
-        return LocalDateTime.now().plusDays(1);
+    private LocalDateTime calculateNextRun(String frequency, int sendHourVn) {
+        return DigestScheduleHelper.calculateInitialNextRun(
+                frequency,
+                sendHourVn,
+                LocalDateTime.now(),
+                ZoneId.systemDefault()
+        );
     }
 }

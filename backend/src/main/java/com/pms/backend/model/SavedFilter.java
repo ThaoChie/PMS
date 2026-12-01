@@ -58,4 +58,16 @@ public class SavedFilter extends BaseEntity {
     // Backward compatibility helper methods
     public String getFilterConfigJson() { return criteria; }
     public void setFilterConfigJson(String filterConfigJson) { this.criteria = filterConfigJson; }
+
+    public boolean isAccessibleBy(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        if (this.user != null && userId.equals(this.user.getId())) {
+            return true;
+        }
+        return Boolean.TRUE.equals(this.isShared)
+                && this.sharedUsers != null
+                && this.sharedUsers.stream().anyMatch(u -> u != null && userId.equals(u.getId()));
+    }
 }

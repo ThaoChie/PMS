@@ -16,6 +16,11 @@ public interface FilterSubscriptionRepository extends JpaRepository<FilterSubscr
 
     void deleteByFilterIdAndUserId(Long filterId, Long userId);
 
-    @Query("SELECT s FROM FilterSubscription s JOIN FETCH s.filter f JOIN FETCH s.user u WHERE s.nextRunAt <= :cutoff")
+    @Query("SELECT DISTINCT s FROM FilterSubscription s " +
+           "JOIN FETCH s.filter f " +
+           "LEFT JOIN FETCH f.user " +
+           "LEFT JOIN FETCH f.sharedUsers " +
+           "JOIN FETCH s.user u " +
+           "WHERE s.nextRunAt <= :cutoff")
     List<FilterSubscription> findDueSubscriptions(@Param("cutoff") LocalDateTime cutoff);
 }

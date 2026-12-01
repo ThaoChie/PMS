@@ -15,4 +15,18 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
 
     @Query("SELECT a FROM AuditLog a WHERE a.projectId IN :projectIds ORDER BY a.createdAt DESC")
     List<AuditLog> findRecentActivitiesForProjects(@Param("projectIds") List<Long> projectIds, Pageable pageable);
+
+    @Query("SELECT a FROM AuditLog a WHERE a.entityType = 'ISSUE' " +
+           "AND a.projectId IN :projectIds " +
+           "AND a.entityId IN (" +
+           "  SELECT i.id FROM Issue i WHERE i.deletedAt IS NULL AND (" +
+           "    i.reporter.id = :userId OR i.assignee.id = :userId OR " +
+           "    i.id IN (SELECT w.issue.id FROM IssueWatcher w WHERE w.user.id = :userId)" +
+           "  )" +
+           ") " +
+           "ORDER BY a.createdAt DESC")
+    List<AuditLog> findRecentIssueActivitiesForUser(
+            @Param("projectIds") List<Long> projectIds,
+            @Param("userId") Long userId,
+            Pageable pageable);
 }

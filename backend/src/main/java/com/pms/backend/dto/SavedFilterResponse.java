@@ -18,6 +18,7 @@ public class SavedFilterResponse {
     private List<UserResponse> sharedWith = new ArrayList<>();
     private boolean emailSubscription;
     private String frequency;
+    private Integer sendHour;
     private Object filters;
     private String criteria;
     private boolean isShared;
@@ -25,6 +26,10 @@ public class SavedFilterResponse {
     public SavedFilterResponse() {}
 
     public static SavedFilterResponse from(SavedFilter filter, ObjectMapper objectMapper, boolean subscribed, String frequency) {
+        return from(filter, objectMapper, subscribed, frequency, null);
+    }
+
+    public static SavedFilterResponse from(SavedFilter filter, ObjectMapper objectMapper, boolean subscribed, String frequency, Integer sendHour) {
         if (filter == null) return null;
         SavedFilterResponse res = new SavedFilterResponse();
         res.setId(String.valueOf(filter.getId()));
@@ -37,6 +42,7 @@ public class SavedFilterResponse {
         res.setCriteria(filter.getCriteria());
         res.setEmailSubscription(subscribed);
         res.setFrequency(frequency);
+        res.setSendHour(sendHour);
 
         if (filter.getCriteria() != null && objectMapper != null) {
             try {
@@ -66,6 +72,9 @@ public class SavedFilterResponse {
 
     public String getFrequency() { return frequency; }
     public void setFrequency(String frequency) { this.frequency = frequency; }
+
+    public Integer getSendHour() { return sendHour; }
+    public void setSendHour(Integer sendHour) { this.sendHour = sendHour; }
 
     public Object getFilters() { return filters; }
     public void setFilters(Object filters) { this.filters = filters; }

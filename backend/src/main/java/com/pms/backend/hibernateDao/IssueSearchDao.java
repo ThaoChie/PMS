@@ -215,6 +215,17 @@ public class IssueSearchDao {
                         predicates.add(cb.equal(root.get("reporter").get("id"), currentUserId));
                     }
                     break;
+                case "WATCHING":
+                    if (currentUserId != null) {
+                        Subquery<Long> watchSub = query.subquery(Long.class);
+                        Root<IssueWatcher> watchRoot = watchSub.from(IssueWatcher.class);
+                        watchSub.select(watchRoot.get("issue").get("id"))
+                                .where(cb.equal(watchRoot.get("user").get("id"), currentUserId));
+                        predicates.add(root.get("id").in(watchSub));
+                    } else {
+                        predicates.add(cb.disjunction());
+                    }
+                    break;
                 case "OPEN":
                     predicates.add(cb.notEqual(root.get("status").get("category"), StatusCategory.DONE));
                     break;

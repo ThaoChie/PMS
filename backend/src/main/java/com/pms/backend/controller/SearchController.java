@@ -62,6 +62,7 @@ public class SearchController {
             @RequestParam(defaultValue = "20") int size
     ) {
         if (request == null) request = new IssueSearchRequest();
+        validateDateRange(request);
 
         User user = getCurrentUser();
         List<Long> accessibleProjectIds = getAccessibleProjectIds(user);
@@ -80,6 +81,7 @@ public class SearchController {
             @RequestParam(defaultValue = "xlsx") String format
     ) {
         if (request == null) request = new IssueSearchRequest();
+        validateDateRange(request);
         // Chỉ hỗ trợ xlsx/csv; chặn luôn ký tự lạ lọt vào header Content-Disposition
         format = format == null ? "xlsx" : format.trim().toLowerCase();
         if (!"xlsx".equals(format) && !"csv".equals(format)) {
@@ -103,6 +105,15 @@ public class SearchController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(mediaType)
                 .body(data);
+    }
+
+    private void validateDateRange(IssueSearchRequest request) {
+        if (request.getFromDate() != null && request.getToDate() != null
+                && request.getFromDate().isAfter(request.getToDate())) {
+            throw new com.pms.backend.exception.BusinessException(
+                    com.pms.backend.enu.ErrorCode.VALIDATION_ERROR,
+                    "Ngày bắt đầu không được lớn hơn ngày kết thúc");
+        }
     }
 
     private List<Long> getAccessibleProjectIds(User user) {

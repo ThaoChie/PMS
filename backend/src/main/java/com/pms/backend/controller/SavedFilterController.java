@@ -68,7 +68,7 @@ public class SavedFilterController {
 
     @PutMapping("/{id}/subscription")
     public ApiResponse<Void> updateSubscription(@PathVariable Long id, @Valid @RequestBody SubscriptionRequest request) {
-        savedFilterService.updateSubscription(id, request.getFrequency(), getCurrentUser());
+        savedFilterService.updateSubscription(id, request.getFrequency(), request.getSendHour(), getCurrentUser());
         return ApiResponse.success(null);
     }
 

@@ -24,6 +24,12 @@ public class FilterSubscription extends BaseEntity {
     @Column(name = "next_run_at", nullable = false)
     private LocalDateTime nextRunAt;
 
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount = 0;
+
+    @Column(name = "send_hour", nullable = false)
+    private int sendHour = 8;
+
     public FilterSubscription() {}
 
     public FilterSubscription(SavedFilter filter, User user, String frequency, LocalDateTime nextRunAt) {
@@ -44,4 +50,10 @@ public class FilterSubscription extends BaseEntity {
 
     public LocalDateTime getNextRunAt() { return nextRunAt; }
     public void setNextRunAt(LocalDateTime nextRunAt) { this.nextRunAt = nextRunAt; }
+
+    public int getRetryCount() { return retryCount; }
+    public void setRetryCount(int retryCount) { this.retryCount = retryCount; }
+
+    public int getSendHour() { return sendHour; }
+    public void setSendHour(int sendHour) { this.sendHour = sendHour; }
 }

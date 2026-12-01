@@ -23,7 +23,9 @@ export interface DashboardData {
 }
 
 export const dashboardService = {
-  async getDashboardData(): Promise<ApiResponse<DashboardData>> {
-    return axiosClient.get('/dashboard');
+  async getDashboardData(projectId?: string | number | null): Promise<ApiResponse<DashboardData>> {
+    return axiosClient.get('/dashboard', {
+      params: projectId ? { projectId } : undefined,
+    });
   },
 };

@@ -8,8 +8,10 @@ import com.pms.backend.hibernateDao.IssueSearchDao;
 import com.pms.backend.model.FilterSubscription;
 import com.pms.backend.model.Issue;
 import com.pms.backend.model.ProjectMember;
+import com.pms.backend.model.SavedFilter;
 import com.pms.backend.model.User;
 import com.pms.backend.service.interfaces.IMailService;
+import com.pms.backend.util.DigestScheduleHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -17,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -25,6 +28,7 @@ import java.util.stream.Collectors;
 public class FilterDigestJob {
 
     private static final Logger log = LoggerFactory.getLogger(FilterDigestJob.class);
+    public static final int MAX_RETRIES = 5;
 
     private final FilterSubscriptionRepository subscriptionRepository;
     private final IssueSearchDao issueSearchDao;
@@ -71,6 +75,14 @@ public class FilterDigestJob {
             return;
         }
 
+        SavedFilter filter = sub.getFilter();
+        if (filter == null || !filter.isAccessibleBy(user.getId())) {
+            log.info("Revoking digest subscription ID {} because user ID {} no longer has access to filter ID {}",
+                    sub.getId(), user.getId(), filter != null ? filter.getId() : null);
+            subscriptionRepository.delete(sub);
+            return;
+        }
+
         // Evaluate criteria strictly under subscriber's current project permissions (BR-SRCH-03)
         List<Long> accessibleProjectIds = projectMemberRepository.findByUserId(user.getId())
                 .stream()
@@ -105,24 +117,55 @@ public class FilterDigestJob {
             summaryBuilder.append("\n... và ").append(issues.size() - displayLimit).append(" công việc khác.");
         }
 
-        // Send digest email
-        mailService.sendMailAsync(
-                user.getEmail(),
-                "[EPMS Digest] Cập nhật bộ lọc: " + sub.getFilter().getName(),
-                "notification",
-                Map.of(
-                        "recipientName", user.getFullName(),
-                        "title", "Cập nhật định kỳ: " + sub.getFilter().getName(),
-                        "message", summaryBuilder.toString(),
-                        "link", "/issues"
-                )
-        );
+        // Send digest email synchronously so transient failures trigger retry on the next scan
+        try {
+            mailService.sendMailSync(
+                    user.getEmail(),
+                    "[EPMS Digest] Cập nhật bộ lọc: " + sub.getFilter().getName(),
+                    "notification",
+                    Map.of(
+                            "recipientName", user.getFullName(),
+                            "title", "Cập nhật định kỳ: " + sub.getFilter().getName(),
+                            "message", summaryBuilder.toString(),
+                            "link", "/issues"
+                    )
+            );
+            sub.setRetryCount(0);
+            sub.setNextRunAt(calculateNextCycleRun(sub, now));
+            sub.setUpdatedAt(now);
+            subscriptionRepository.save(sub);
+        } catch (Exception ex) {
+            int nextRetry = sub.getRetryCount() + 1;
+            if (nextRetry < MAX_RETRIES) {
+                // Keep nextRunAt due (<= next scan) so the digest is retried once mail recovers
+                sub.setRetryCount(nextRetry);
+                sub.setUpdatedAt(now);
+                subscriptionRepository.save(sub);
+                log.warn("Digest email failed for subscription ID {} (attempt {}/{}). Will retry on next scan: {}",
+                        sub.getId(), nextRetry, MAX_RETRIES, ex.getMessage());
+            } else {
+                // Exhausted retries for this period; advance to next cycle to avoid infinite loop
+                sub.setRetryCount(0);
+                sub.setNextRunAt(calculateNextCycleRun(sub, now));
+                sub.setUpdatedAt(now);
+                subscriptionRepository.save(sub);
+                log.error("Digest email failed for subscription ID {} after {} retries; advancing to next cycle: {}",
+                        sub.getId(), MAX_RETRIES, ex.getMessage(), ex);
+            }
+        }
+    }
 
-        // Update next_run_at
-        LocalDateTime nextRun = "WEEKLY".equalsIgnoreCase(sub.getFrequency()) ?
-                now.plusDays(7) : now.plusDays(1);
-        sub.setNextRunAt(nextRun);
-        sub.setUpdatedAt(now);
-        subscriptionRepository.save(sub);
+    /**
+     * Advances nextRunAt strictly in cycle multiples at the configured Vietnam hour (08:00 by default),
+     * keeping DAILY every day at sendHour and WEEKLY strictly on Mondays at sendHour.
+     */
+    private LocalDateTime calculateNextCycleRun(FilterSubscription sub, LocalDateTime now) {
+        return DigestScheduleHelper.calculateNextCycleRun(
+                sub.getFrequency(),
+                sub.getSendHour(),
+                sub.getNextRunAt(),
+                now,
+                ZoneId.systemDefault()
+        );
     }
 }

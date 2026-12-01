@@ -4,6 +4,7 @@ import {
   STANDALONE_ISSUE_TYPE_OPTIONS,
   PRIORITY_OPTIONS,
   ISSUE_PRIORITY_OPTIONS,
+  getPriorityDisplay,
 } from '../constants/enums';
 
 const BACKEND_ISSUE_TYPES = ['EPIC', 'TASK', 'BUG', 'STORY', 'SUB_TASK'];
@@ -28,5 +29,33 @@ describe('issueTypeOptions', () => {
     expect(ISSUE_PRIORITY_OPTIONS.map((o) => o.value)).toEqual(BACKEND_PRIORITIES);
     expect(PRIORITY_OPTIONS.map((o) => o.value)).toEqual(BACKEND_PRIORITIES);
     expect(ISSUE_PRIORITY_OPTIONS.map((o) => o.value)).not.toContain('CRITICAL');
+  });
+
+  it('getPriorityDisplay returns Vietnamese labels and distinct colors for all 5 priorities', () => {
+    const highest = getPriorityDisplay('HIGHEST');
+    const high = getPriorityDisplay('HIGH');
+    const medium = getPriorityDisplay('MEDIUM');
+    const low = getPriorityDisplay('LOW');
+    const lowest = getPriorityDisplay('LOWEST');
+
+    expect(highest.label).toBe('Khẩn cấp nhất');
+    expect(high.label).toBe('Cao');
+    expect(medium.label).toBe('Trung bình');
+    expect(low.label).toBe('Thấp');
+    expect(lowest.label).toBe('Rất thấp');
+
+    // Distinct colors per level
+    expect(highest.badgeClass).toContain('#E53E3E');
+    expect(high.badgeClass).toContain('#D97706');
+    expect(medium.badgeClass).toContain('#2563EB');
+    expect(low.badgeClass).not.toBe(highest.badgeClass);
+    expect(low.badgeClass).not.toBe(high.badgeClass);
+    expect(low.badgeClass).not.toBe(medium.badgeClass);
+    expect(lowest.badgeClass).not.toBe(medium.badgeClass);
+
+    // Case-insensitive & CRITICAL alias support
+    expect(getPriorityDisplay('High').label).toBe('Cao');
+    expect(getPriorityDisplay('Medium').badgeClass).toBe(medium.badgeClass);
+    expect(getPriorityDisplay('CRITICAL').label).toBe('Khẩn cấp nhất');
   });
 });

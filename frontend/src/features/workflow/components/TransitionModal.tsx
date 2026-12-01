@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { X, ArrowRight, AlertCircle } from 'lucide-react';
+import { X, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import type { WorkflowTransition } from '../../../types';
+import { submitTransitionWithGuard } from '../utils/transitionSubmit';
 
 interface TransitionModalProps {
   isOpen: boolean;
   transition: WorkflowTransition | any;
   canSendFeedbackEmail?: boolean;
   onClose: () => void;
-  onExecute: (fields?: Record<string, any>, comment?: string, sendEmail?: boolean) => void;
+  onExecute: (fields?: Record<string, any>, comment?: string, sendEmail?: boolean) => void | Promise<void>;
 }
 
 export function canShowApprovalFeedbackEmail(
@@ -42,6 +43,7 @@ export default function TransitionModal({
   const [customResolution, setCustomResolution] = useState('');
   const [otherFieldValues, setOtherFieldValues] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen || !transition) return null;
 
@@ -54,8 +56,9 @@ export default function TransitionModal({
   const toName = transition.to || transition.toStatusName || 'Mới';
   const showSendEmailOption = canShowApprovalFeedbackEmail(transition, canSendFeedbackEmail);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMsg(null);
 
     const fields: Record<string, any> = {};
@@ -78,12 +81,17 @@ export default function TransitionModal({
       }
     }
 
-    onExecute(
-      Object.keys(fields).length > 0 ? fields : undefined,
-      comment.trim() || undefined,
-      showSendEmailOption ? sendEmail : false,
-    );
-    onClose();
+    await submitTransitionWithGuard({
+      isSubmitting,
+      setSubmitting: setIsSubmitting,
+      setErrorMsg,
+      execute: () =>
+        onExecute(
+          Object.keys(fields).length > 0 ? fields : undefined,
+          comment.trim() || undefined,
+          showSendEmailOption ? sendEmail : false,
+        ),
+    });
   }
 
   return (
@@ -102,8 +110,11 @@ export default function TransitionModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg hover:bg-[#F7F7F8] text-[#9B9B9F] hover:text-[#1A1A1A] transition-colors"
+            disabled={isSubmitting}
+            onClick={() => {
+              if (!isSubmitting) onClose();
+            }}
+            className="p-1 rounded-lg hover:bg-[#F7F7F8] text-[#9B9B9F] hover:text-[#1A1A1A] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <X className="w-4 h-4" />
           </button>
@@ -132,7 +143,8 @@ export default function TransitionModal({
                   <select
                     value={resolutionSelect}
                     onChange={(e) => setResolutionSelect(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A] transition-colors"
+                    disabled={isSubmitting}
+                    className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A] transition-colors disabled:bg-[#F7F7F8] disabled:cursor-not-allowed"
                     required
                   >
                     {RESOLUTION_OPTIONS.map((opt) => (
@@ -148,8 +160,9 @@ export default function TransitionModal({
                       autoFocus
                       value={customResolution}
                       onChange={(e) => setCustomResolution(e.target.value)}
+                      disabled={isSubmitting}
                       placeholder="Nhập kết quả xử lý khác..."
-                      className="w-full mt-1.5 px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] transition-colors"
+                      className="w-full mt-1.5 px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] transition-colors disabled:bg-[#F7F7F8] disabled:cursor-not-allowed"
                       required
                     />
                   )}
@@ -168,8 +181,9 @@ export default function TransitionModal({
                   onChange={(e) =>
                     setOtherFieldValues((prev) => ({ ...prev, [fieldName]: e.target.value }))
                   }
+                  disabled={isSubmitting}
                   placeholder={`Nhập ${fieldName}...`}
-                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] transition-colors"
+                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] transition-colors disabled:bg-[#F7F7F8] disabled:cursor-not-allowed"
                   required
                 />
               </div>
@@ -183,9 +197,10 @@ export default function TransitionModal({
             <textarea
               value={comment}
               onChange={(e) => setComment(e.target.value)}
+              disabled={isSubmitting}
               placeholder="Nhập ghi chú chuyển đổi trạng thái công việc..."
               rows={3}
-              className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] resize-none transition-colors"
+              className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] resize-none transition-colors disabled:bg-[#F7F7F8] disabled:cursor-not-allowed"
             />
           </div>
 
@@ -196,7 +211,8 @@ export default function TransitionModal({
                 id="sendEmailToAssignee"
                 checked={sendEmail}
                 onChange={(e) => setSendEmail(e.target.checked)}
-                className="w-4 h-4 text-[#1A1A1A] border-[#E5E5E7] rounded focus:ring-0 cursor-pointer"
+                disabled={isSubmitting}
+                className="w-4 h-4 text-[#1A1A1A] border-[#E5E5E7] rounded focus:ring-0 cursor-pointer disabled:cursor-not-allowed"
               />
               <label
                 htmlFor="sendEmailToAssignee"
@@ -210,16 +226,21 @@ export default function TransitionModal({
           <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#F0F0F1]">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 border border-[#E5E5E7] text-xs font-medium text-[#6B6B70] rounded-lg hover:bg-[#F7F7F8] transition-colors"
+              disabled={isSubmitting}
+              onClick={() => {
+                if (!isSubmitting) onClose();
+              }}
+              className="px-4 py-2 border border-[#E5E5E7] text-xs font-medium text-[#6B6B70] rounded-lg hover:bg-[#F7F7F8] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#1A1A1A] text-white text-xs font-semibold rounded-lg hover:bg-black transition-colors"
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1A1A1A] text-white text-xs font-semibold rounded-lg hover:bg-black transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Xác nhận chuyển
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isSubmitting ? 'Đang xử lý...' : 'Xác nhận chuyển'}</span>
             </button>
           </div>
         </form>

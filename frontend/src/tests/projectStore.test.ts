@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useProjectStore } from '../store/projectStore';
+import {
+  LAST_PROJECT_STORAGE_KEY,
+  useProjectStore,
+} from '../store/projectStore';
 import type { Project } from '../types';
 
 const mockProject1: Project = {
@@ -32,6 +35,19 @@ const mockProject2: Project = {
 
 describe('projectStore', () => {
   beforeEach(() => {
+    const store: Record<string, string> = {};
+    (globalThis as any).window = {
+      location: { pathname: '/dashboard' },
+      localStorage: {
+        getItem: (k: string) => (k in store ? store[k] : null),
+        setItem: (k: string, v: string) => {
+          store[k] = String(v);
+        },
+        removeItem: (k: string) => {
+          delete store[k];
+        },
+      },
+    };
     useProjectStore.setState({
       projects: [mockProject1, mockProject2],
       currentProject: mockProject2,
@@ -82,5 +98,39 @@ describe('projectStore', () => {
     expect(state.currentProject?.id).toBe('3');
     expect(state.currentProject?.name).toBe('dự án mới tạo');
     expect(state.projects[0].id).toBe('3');
+  });
+
+  it('restores non-first selected project after page reload (F5) via persisted project ID', () => {
+    useProjectStore.getState().setCurrentProject(mockProject2);
+    expect(window.localStorage.getItem(LAST_PROJECT_STORAGE_KEY)).toBe('2');
+
+    // Simulate full page reload where in-memory store resets to empty/null
+    useProjectStore.setState({
+      projects: [],
+      currentProject: null,
+      myProjectRole: 'pm',
+    });
+
+    useProjectStore.getState().setProjects([mockProject1, mockProject2]);
+    const restored = useProjectStore.getState();
+    expect(restored.currentProject?.id).toBe('2');
+    expect(restored.currentProject?.name).toBe('test');
+    expect(restored.myProjectRole).toBe('developer');
+  });
+
+  it('prefers project specified in /projects/:id/dashboard URL on reload', () => {
+    window.localStorage.setItem(LAST_PROJECT_STORAGE_KEY, '1');
+    (window as any).location = { pathname: '/projects/2/dashboard' };
+
+    useProjectStore.setState({
+      projects: [],
+      currentProject: null,
+      myProjectRole: 'pm',
+    });
+
+    useProjectStore.getState().setProjects([mockProject1, mockProject2]);
+    const restored = useProjectStore.getState();
+    expect(restored.currentProject?.id).toBe('2');
+    expect(restored.currentProject?.key).toBe('TEST');
   });
 });

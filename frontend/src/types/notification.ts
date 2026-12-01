@@ -7,6 +7,7 @@ export interface Notification {
   title: string;
   description: string;
   link?: string;
+  issueKey?: string;
   isRead: boolean;
   createdAt: string;
   sourceId?: string;

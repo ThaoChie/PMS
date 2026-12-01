@@ -2,6 +2,7 @@ import React from 'react';
 import { Bookmark, X } from 'lucide-react';
 import { ISSUE_TYPE_OPTIONS, PRIORITY_OPTIONS } from '../../../constants/enums';
 import { MESSAGES } from '../../../constants/messages';
+import { getCreatedDateRangeError } from '../../../utils/dateUtils';
 
 /** Tiêu chí lọc nâng cao — tên field khớp IssueSearchRequest của backend */
 export interface AdvancedSearchCriteria {
@@ -55,6 +56,11 @@ export default function AdvancedSearchPanel({
   onSaveFilter,
   onClose,
 }: AdvancedSearchPanelProps) {
+  const dateRangeError = getCreatedDateRangeError(criteria.fromDate, criteria.toDate);
+  const dateInputClass = dateRangeError
+    ? `${INPUT_CLASS} border-[#E53E3E] focus:border-[#E53E3E]`
+    : INPUT_CLASS;
+
   return (
     <aside className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white border-r border-[#E5E5E7] flex flex-col overflow-y-auto shadow-2xl md:shadow-none md:static md:w-60 md:z-auto shrink-0">
       <div className="px-4 py-3 border-b border-[#E5E5E7] flex items-center justify-between">
@@ -183,22 +189,49 @@ export default function AdvancedSearchPanel({
         {/* Khoảng ngày tạo */}
         <div>
           <label className={LABEL_CLASS}>Ngày tạo</label>
-          <div className="space-y-1.5">
-            <input
-              type="date"
-              value={criteria.fromDate}
-              max={criteria.toDate || undefined}
-              onChange={(e) => onChange({ fromDate: e.target.value })}
-              className={INPUT_CLASS}
-            />
-            <input
-              type="date"
-              value={criteria.toDate}
-              min={criteria.fromDate || undefined}
-              onChange={(e) => onChange({ toDate: e.target.value })}
-              className={INPUT_CLASS}
-            />
+          <div className="space-y-2">
+            <div>
+              <label
+                htmlFor="filter-created-from"
+                className="block text-[11px] font-medium text-[#6B6B70] mb-1"
+              >
+                Từ ngày
+              </label>
+              <input
+                id="filter-created-from"
+                aria-label="Từ ngày"
+                type="date"
+                value={criteria.fromDate}
+                max={criteria.toDate || undefined}
+                onChange={(e) => onChange({ fromDate: e.target.value })}
+                aria-invalid={Boolean(dateRangeError)}
+                className={dateInputClass}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="filter-created-to"
+                className="block text-[11px] font-medium text-[#6B6B70] mb-1"
+              >
+                Đến ngày
+              </label>
+              <input
+                id="filter-created-to"
+                aria-label="Đến ngày"
+                type="date"
+                value={criteria.toDate}
+                min={criteria.fromDate || undefined}
+                onChange={(e) => onChange({ toDate: e.target.value })}
+                aria-invalid={Boolean(dateRangeError)}
+                className={dateInputClass}
+              />
+            </div>
           </div>
+          {dateRangeError && (
+            <p role="alert" className="mt-1.5 text-[11px] text-[#E53E3E] leading-snug">
+              {dateRangeError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -206,8 +239,9 @@ export default function AdvancedSearchPanel({
         <div className="p-4 border-t border-[#E5E5E7]">
           <button
             type="button"
-            disabled={!hasFilters}
+            disabled={!hasFilters || Boolean(dateRangeError)}
             onClick={onSaveFilter}
+            title={dateRangeError || undefined}
             className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-[#1A1A1A] text-white text-xs font-medium rounded-lg hover:bg-black transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Bookmark className="w-3.5 h-3.5" /> Lưu bộ lọc này

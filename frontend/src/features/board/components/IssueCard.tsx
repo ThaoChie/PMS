@@ -1,15 +1,9 @@
 import React from 'react';
-import { GripVertical, CheckSquare, Tag, Bookmark } from 'lucide-react';
+import { GripVertical, CheckSquare, Tag } from 'lucide-react';
 import type { Issue } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
-
-const PRIORITY_COLORS: Record<string, string> = {
-  Critical: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/20',
-  High: 'text-[#D97706] bg-[#FEF3C7] border-[#F59E0B]/30',
-  Medium: 'text-[#2563EB] bg-[#EFF6FF] border-[#3B82F6]/30',
-  Low: 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]',
-  Lowest: 'text-[#9B9B9F] bg-[#F7F7F8] border-[#E5E5E7]',
-};
+import { getPriorityDisplay } from '../../../constants/enums';
+import { getSubtaskProgress } from '../utils/subtaskProgress';
 
 const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
   Bug: { label: 'Bug', color: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/30' },
@@ -26,22 +20,18 @@ const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
 
 interface IssueCardProps {
   issue: Issue;
+  doneStatusNames?: ReadonlySet<string>;
   isReadOnly?: boolean;
   onClick: () => void;
 }
 
-export default function IssueCard({ issue, isReadOnly = false, onClick }: IssueCardProps) {
+export default function IssueCard({ issue, doneStatusNames, isReadOnly = false, onClick }: IssueCardProps) {
   const typeCfg = TYPE_CONFIG[issue.type] || { label: issue.type || 'Task', color: 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]' };
   const isBug = issue.type?.toUpperCase() === 'BUG' || issue.type === 'Bug';
 
   // Subtask progress calculation
   const subtasks = issue.subtasks || [];
-  const completedSubtasks = subtasks.filter(
-    (st: any) =>
-      st.status === 'Done' ||
-      st.status === 'DONE' ||
-      (typeof st.status === 'object' && st.status?.name?.toUpperCase() === 'DONE')
-  ).length;
+  const { completed: completedSubtasks } = getSubtaskProgress(subtasks, doneStatusNames);
 
   return (
     <div
@@ -93,13 +83,16 @@ export default function IssueCard({ issue, isReadOnly = false, onClick }: IssueC
       {/* Bottom row: Priority, Subtask progress, Assignee */}
       <div className="flex items-center justify-between pt-2 border-t border-[#F4F4F5] gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span
-            className={`text-[9px] font-medium px-1.5 py-0.5 rounded border ${
-              PRIORITY_COLORS[issue.priority] || 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]'
-            }`}
-          >
-            {issue.priority}
-          </span>
+          {(() => {
+            const priorityCfg = getPriorityDisplay(issue.priority);
+            return (
+              <span
+                className={`text-[9px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
+              >
+                {priorityCfg.label}
+              </span>
+            );
+          })()}
 
           {/* Subtask progress count badge [✓ 2/5] */}
           {subtasks.length > 0 && (

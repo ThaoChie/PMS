@@ -14,6 +14,7 @@ export type Screen =
   | 'reports'
   | 'profile'
   | 'notifications'
+  | 'activities'
   | 'projects'
   | 'project-settings'
   | 'custom-fields'
@@ -54,6 +55,7 @@ export interface SavedFilter {
   sharedWith: import('./auth').User[];
   emailSubscription: boolean;
   frequency?: 'daily' | 'weekly';
+  sendHour?: number;
   filters: SavedFilterCriteria;
   /** true nếu bộ lọc đang được chia sẻ cho thành viên dự án */
   isShared?: boolean;

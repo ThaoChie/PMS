@@ -9,6 +9,7 @@ public class SubtaskResponse {
     private String key;
     private String summary;
     private String status;
+    private String statusCategory;
     private UserResponse assignee;
     private LocalDate dueDate;
 
@@ -18,7 +19,15 @@ public class SubtaskResponse {
         res.setId(subtask.getId());
         res.setKey(subtask.getIssueKey());
         res.setSummary(subtask.getSummary());
-        res.setStatus(subtask.getStatus() != null ? subtask.getStatus().getName() : "");
+        if (subtask.getStatus() != null) {
+            res.setStatus(subtask.getStatus().getName());
+            res.setStatusCategory(
+                    subtask.getStatus().getCategory() != null
+                            ? subtask.getStatus().getCategory().name()
+                            : "TODO");
+        } else {
+            res.setStatus("");
+        }
         res.setAssignee(UserResponse.from(subtask.getAssignee()));
         res.setDueDate(subtask.getDueDate());
         return res;
@@ -35,6 +44,9 @@ public class SubtaskResponse {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getStatusCategory() { return statusCategory; }
+    public void setStatusCategory(String statusCategory) { this.statusCategory = statusCategory; }
 
     public UserResponse getAssignee() { return assignee; }
     public void setAssignee(UserResponse assignee) { this.assignee = assignee; }

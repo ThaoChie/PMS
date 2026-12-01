@@ -9,6 +9,7 @@ import {
   getMissingQuickSubtaskFieldError,
   isQuickSubtaskFormValid,
 } from '../utils/createIssueValidation';
+import { isSubtaskCompleted } from '../../board/utils/subtaskProgress';
 
 interface SubtaskSectionProps {
   subtasks?: SubTask[];
@@ -106,48 +107,51 @@ export default function SubtaskSection({
       {/* Subtasks list */}
       {subtasks.length > 0 && (
         <div className="border border-[#E5E5E7] rounded-lg overflow-hidden divide-y divide-[#F0F0F1] bg-white mb-2">
-          {subtasks.map((st) => (
-            <div
-              key={st.id}
-              onClick={() => onSelectSubtask?.(st.key)}
-              className="flex items-center gap-3 px-3 py-2.5 hover:bg-[#F7F7F8] cursor-pointer transition-colors group"
-            >
-              <CheckSquare
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  st.status === 'Done' ? 'text-[#107C41]' : 'text-[#C5C5C8]'
-                }`}
-              />
-              <span className="text-[11px] font-mono text-[#9B9B9F] shrink-0">{st.key}</span>
-              <span
-                className={`text-xs flex-1 truncate ${
-                  st.status === 'Done' ? 'text-[#9B9B9F] line-through' : 'text-[#1A1A1A]'
-                }`}
+          {subtasks.map((st) => {
+            const stDone = isSubtaskCompleted(st);
+            return (
+              <div
+                key={st.id}
+                onClick={() => onSelectSubtask?.(st.key)}
+                className="flex items-center gap-3 px-3 py-2.5 hover:bg-[#F7F7F8] cursor-pointer transition-colors group"
               >
-                {st.summary}
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F7F7F8] border border-[#E5E5E7] text-[#6B6B70] shrink-0">
-                {st.status}
-              </span>
-              {st.assignee && (
-                <div title={st.assignee.name || st.assignee.email}>
-                  <UserAvatar initials={st.assignee.initials} size="xs" />
-                </div>
-              )}
-              {canDeleteSubtask && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPendingDeleteSubtask(st);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-1 text-[#9B9B9F] hover:text-[#E53E3E] rounded transition-opacity"
-                  title="Xóa subtask"
+                <CheckSquare
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    stDone ? 'text-[#107C41]' : 'text-[#C5C5C8]'
+                  }`}
+                />
+                <span className="text-[11px] font-mono text-[#9B9B9F] shrink-0">{st.key}</span>
+                <span
+                  className={`text-xs flex-1 truncate ${
+                    stDone ? 'text-[#9B9B9F] line-through' : 'text-[#1A1A1A]'
+                  }`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
+                  {st.summary}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F7F7F8] border border-[#E5E5E7] text-[#6B6B70] shrink-0">
+                  {st.status}
+                </span>
+                {st.assignee && (
+                  <div title={st.assignee.name || st.assignee.email}>
+                    <UserAvatar initials={st.assignee.initials} size="xs" />
+                  </div>
+                )}
+                {canDeleteSubtask && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingDeleteSubtask(st);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 p-1 text-[#9B9B9F] hover:text-[#E53E3E] rounded transition-opacity"
+                    title="Xóa subtask"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 

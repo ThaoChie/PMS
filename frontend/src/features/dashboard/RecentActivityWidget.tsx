@@ -6,11 +6,13 @@ import { useNow } from '../../hooks/useNow';
 
 interface RecentActivityWidgetProps {
   notifications: NotificationItem[];
+  onSelectIssue?: (issueKey: string) => void;
   onNavigate?: (screen: any) => void;
 }
 
 export const RecentActivityWidget: React.FC<RecentActivityWidgetProps> = ({
   notifications,
+  onSelectIssue,
   onNavigate,
 }) => {
   // Nhịp đồng hồ 30 giây: "x phút trước" tự tăng, không đứng yên tới khi tải lại trang
@@ -21,7 +23,8 @@ export const RecentActivityWidget: React.FC<RecentActivityWidgetProps> = ({
         <h2 className="text-xs font-semibold text-[#1A1A1A]">Hoạt động gần đây</h2>
         {onNavigate && (
           <button
-            onClick={() => onNavigate('notifications')}
+            type="button"
+            onClick={() => onNavigate('activities')}
             className="text-[10px] text-[#6B6B70] hover:text-[#E53E3E] flex items-center gap-1 transition-colors"
           >
             Xem tất cả <ArrowRight className="w-3 h-3" />
@@ -34,30 +37,56 @@ export const RecentActivityWidget: React.FC<RecentActivityWidgetProps> = ({
         </div>
       ) : (
         <div className="divide-y divide-[#F0F0F1]">
-          {notifications.map(n => (
-            <div
-              key={n.id}
-              className={`flex items-start gap-3 px-5 py-3 ${!n.isRead ? 'bg-[#FAFAFA]' : ''}`}
-            >
-              <div
-                className="w-1.5 h-1.5 rounded-full bg-[#6B6B70] mt-2 shrink-0"
-                style={{ opacity: n.isRead ? 0 : 1 }}
-              />
-              <div className="flex-1 min-w-0">
-                <p
-                  className={`text-xs ${
-                    !n.isRead ? 'font-medium text-[#1A1A1A]' : 'text-[#1A1A1A]'
-                  } truncate`}
+          {notifications.map((n) => {
+            const clickable = Boolean(n.issueKey && !n.issueKey.startsWith('#') && onSelectIssue);
+            const content = (
+              <>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    {n.issueKey && !n.issueKey.startsWith('#') && (
+                      <span className="text-[10px] font-mono text-[#9B9B9F] shrink-0">
+                        {n.issueKey}
+                      </span>
+                    )}
+                  </div>
+                  <p
+                    className={`text-xs text-[#1A1A1A] ${
+                      clickable ? 'group-hover:text-[#E53E3E] transition-colors' : ''
+                    } line-clamp-2`}
+                  >
+                    {n.title}
+                  </p>
+                  {n.description && (
+                    <p className="text-[10px] text-[#6B6B70] mt-0.5 line-clamp-1">
+                      {n.description}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-[#9B9B9F] mt-1">
+                    {formatRelativeTime(n.createdAt, now)}
+                  </p>
+                </div>
+              </>
+            );
+
+            if (clickable) {
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => onSelectIssue!(n.issueKey!)}
+                  className="w-full flex items-start gap-3 px-4 sm:px-5 py-3 text-left hover:bg-[#F7F7F8] transition-colors cursor-pointer group"
                 >
-                  {n.title}
-                </p>
-                <p className="text-[10px] text-[#6B6B70] mt-0.5 line-clamp-1">
-                  {n.description}
-                </p>
-                <p className="text-[10px] text-[#9B9B9F] mt-1">{formatRelativeTime(n.createdAt, now)}</p>
+                  {content}
+                </button>
+              );
+            }
+
+            return (
+              <div key={n.id} className="flex items-start gap-3 px-4 sm:px-5 py-3">
+                {content}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

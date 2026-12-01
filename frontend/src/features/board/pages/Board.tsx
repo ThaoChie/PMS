@@ -18,7 +18,14 @@ import { mapUserResponseToUser } from '../../../store/authStore';
 import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 import type { Issue, IssueStatus, Role, Screen, WorkflowStatus } from '../../../types';
 import KanbanColumn from '../components/KanbanColumn';
-import { findTransitionForTargetStatus } from '../utils/boardTransition';
+import {
+  executePendingBoardTransition,
+  findTransitionForTargetStatus,
+} from '../utils/boardTransition';
+import {
+  applyOptimisticStatusToIssues,
+  buildDoneStatusNameSet,
+} from '../utils/subtaskProgress';
 import TransitionModal from '../../workflow/components/TransitionModal';
 
 interface BoardProps {
@@ -72,6 +79,7 @@ function mapRawIssueToIssue(item: any, fallbackProjectId: string): Issue {
     description: item.description || '',
     type: item.type,
     status: item.status,
+    statusCategory: item.statusCategory,
     priority: item.priority,
     assignee: item.assignee ? mapUserResponseToUser(item.assignee) : undefined,
     reporter: mapUserResponseToUser(item.reporter),
@@ -122,15 +130,31 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
   const [onlyMyIssues, setOnlyMyIssues] = useState(false);
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const loadSeqRef = React.useRef(0);
+
+  const resetQuickFilters = useCallback(() => {
+    setOnlyMyIssues(false);
+    setSelectedType('ALL');
+    setSearchKeyword('');
+  }, []);
+
+  // Tự động đặt lại toàn bộ bộ lọc nhanh khi chuyển sang dự án khác
+  useEffect(() => {
+    resetQuickFilters();
+    setIssues([]);
+    setTotalProjectIssues(0);
+  }, [currentProject?.id, resetQuickFilters]);
 
   const loadData = useCallback(async () => {
     if (!currentProject) return;
+    const reqId = ++loadSeqRef.current;
     setLoading(true);
     setErrorMessage(null);
 
     try {
       // 1. Load workflow statuses
       const wfRes = await workflowService.getWorkflow(currentProject.id);
+      if (reqId !== loadSeqRef.current) return;
       const stList: WorkflowStatus[] = wfRes?.data?.statuses || [];
       if (stList.length > 0) {
         setStatuses([...stList].sort((a, b) => a.position - b.position));
@@ -143,62 +167,12 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
         ]);
       }
 
-      // 2. Load all issues for the Kanban board
-      // Use BATCH_SIZE = 500 to fetch standard projects in 1 call, and load subsequent pages if totalPages > 1
-      const BATCH_SIZE = 500;
-      const issueRes = await issueService.getIssues(currentProject.id, {
-        page: 1,
-        size: BATCH_SIZE,
-        sort: 'updatedAt,desc',
-      });
-      const pageData = issueRes?.data;
-      const rawList: any[] = Array.isArray(pageData?.content)
-        ? pageData.content
-        : Array.isArray(pageData)
-        ? pageData
-        : [];
-      const totalElements: number =
-        typeof pageData?.totalElements === 'number'
-          ? pageData.totalElements
-          : rawList.length;
-      const totalPages: number =
-        typeof pageData?.totalPages === 'number'
-          ? pageData.totalPages
-          : 1;
-
-      let allRawList = [...rawList];
-
-      // If project has more issues than BATCH_SIZE, fetch remaining pages in parallel
-      if (totalPages > 1) {
-        const remainingPromises = [];
-        for (let p = 2; p <= totalPages; p++) {
-          remainingPromises.push(
-            issueService.getIssues(currentProject.id, {
-              page: p,
-              size: BATCH_SIZE,
-              sort: 'updatedAt,desc',
-            })
-          );
-        }
-        const remainingResults = await Promise.all(remainingPromises);
-        for (const remRes of remainingResults) {
-          const content = remRes?.data?.content || (remRes?.data as any);
-          if (Array.isArray(content)) {
-            allRawList.push(...content);
-          }
-        }
-      }
-
-      // Deduplicate by key or id to avoid any duplicates
-      const seen = new Set<string>();
-      const dedupedRaw: any[] = [];
-      for (const item of allRawList) {
-        const k = String(item.key || item.issueKey || item.id);
-        if (k && !seen.has(k)) {
-          seen.add(k);
-          dedupedRaw.push(item);
-        }
-      }
+      // 2. Load all issues across all pages for the Kanban board
+      const { items: dedupedRaw, totalElements } = await issueService.getAllIssues(
+        currentProject.id,
+        { sort: 'updatedAt,desc' },
+      );
+      if (reqId !== loadSeqRef.current) return;
 
       const list: Issue[] = dedupedRaw.map((item: any) =>
         mapRawIssueToIssue(item, currentProject.id)
@@ -206,9 +180,12 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
       setIssues(list);
       setTotalProjectIssues(Math.max(totalElements, list.length));
     } catch (err: any) {
+      if (reqId !== loadSeqRef.current) return;
       setErrorMessage(err?.message || 'Không thể tải dữ liệu bảng công việc');
     } finally {
-      setLoading(false);
+      if (reqId === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [currentProject]);
 
@@ -228,6 +205,9 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     window.addEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
   }, [loadData, currentProject]);
+
+  // Tập tên trạng thái nhóm DONE của workflow để IssueCard tính chính xác tiến độ subtask
+  const doneStatusNames = useMemo(() => buildDoneStatusNameSet(statuses), [statuses]);
 
   // Filter issues based on quick filters
   const filteredIssues = useMemo(() => {
@@ -278,7 +258,11 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     isDroppingRef.current = true;
 
     const prevStatus = draggedIssue.status;
+    const prevCategory = draggedIssue.statusCategory;
     const issueKey = draggedIssue.key;
+    const targetCategory = statuses.find(
+      (s) => s.name.toLowerCase() === targetStatusName.toLowerCase(),
+    )?.category;
 
     try {
       // Find available transitions for this issue first
@@ -314,9 +298,9 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
         return;
       }
 
-      // Optimistic UI update khi không có trường bắt buộc
+      // Optimistic UI update khi không có trường bắt buộc (đồng bộ cả thẻ cha có subtask này)
       setIssues((prev) =>
-        prev.map((i) => (i.key === issueKey ? { ...i, status: targetStatusName as IssueStatus } : i))
+        applyOptimisticStatusToIssues(prev, issueKey, targetStatusName, targetCategory),
       );
 
       await workflowService.executeTransition(issueKey, String(targetTrans.id));
@@ -327,7 +311,7 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     } catch (err: any) {
       // Revert state
       setIssues((prev) =>
-        prev.map((i) => (i.key === issueKey ? { ...i, status: prevStatus } : i))
+        applyOptimisticStatusToIssues(prev, issueKey, prevStatus, prevCategory),
       );
       const msg = err?.response?.data?.message || err?.message || 'Chuyển trạng thái không thành công';
       setErrorMessage(msg);
@@ -469,11 +453,7 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
           {(onlyMyIssues || selectedType !== 'ALL' || searchKeyword) && (
             <button
               type="button"
-              onClick={() => {
-                setOnlyMyIssues(false);
-                setSelectedType('ALL');
-                setSearchKeyword('');
-              }}
+              onClick={resetQuickFilters}
               className="text-[11px] text-[#E53E3E] hover:underline ml-1 py-1"
             >
               Xóa bộ lọc
@@ -511,6 +491,43 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
         </div>
       )}
 
+      {/* Empty Project Banner (0 issues) */}
+      {!loading && !errorMessage && issues.length === 0 && (
+        <div
+          id="board-empty-project-issues"
+          className="mx-4 sm:mx-6 mt-3 p-3.5 bg-[#FAF9F6] border border-[#E5E5E7] rounded-xl flex items-start gap-2.5 text-xs text-[#6B6B70] shrink-0"
+        >
+          <FolderKanban className="w-4 h-4 shrink-0 text-[#E53E3E] mt-0.5" />
+          <div>
+            <div className="font-semibold text-[#1A1A1A]">
+              Dự án chưa có công việc nào
+            </div>
+            <p className="text-[11px] text-[#6B6B70] mt-0.5">
+              {isProjectClosed
+                ? 'Dự án này đã đóng và hiện chưa có công việc nào.'
+                : 'Dự án chưa có công việc nào — hãy tạo công việc đầu tiên bằng nút + Tạo công việc ở góc trên bên phải.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Filter Empty Banner (>0 issues in project, 0 matching active quick filters) */}
+      {!loading && !errorMessage && issues.length > 0 && filteredIssues.length === 0 && (
+        <div
+          id="board-empty-filtered-issues"
+          className="mx-4 sm:mx-6 mt-3 p-3 bg-[#FAF9F6] border border-[#E5E5E7] rounded-xl flex items-center justify-between gap-2 text-xs text-[#6B6B70] shrink-0"
+        >
+          <span>Không tìm thấy công việc nào khớp bộ lọc nhanh hiện tại.</span>
+          <button
+            type="button"
+            onClick={resetQuickFilters}
+            className="text-[#E53E3E] font-medium hover:underline shrink-0"
+          >
+            Xóa bộ lọc
+          </button>
+        </div>
+      )}
+
       {/* Columns */}
       <div className="flex-1 overflow-x-auto overflow-y-hidden p-3 sm:p-4 md:p-6">
         <div className="flex gap-3 sm:gap-4 h-full min-w-max">
@@ -529,8 +546,10 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
                   status={col.name as IssueStatus}
                   label={col.name}
                   issues={colIssues}
+                  doneStatusNames={doneStatusNames}
                   isDragTarget={!isProjectClosed && isDragTarget}
                   isReadOnly={isProjectClosed}
+                  hasBoardIssues={filteredIssues.length > 0}
                   onDragStart={isProjectClosed ? undefined : (issue) => setDraggedIssue(issue)}
                   onDragEnd={isProjectClosed ? undefined : () => setDraggedIssue(null)}
                   onDragOver={
@@ -580,27 +599,30 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
           }}
           canSendFeedbackEmail={isPmOrAdmin}
           onClose={() => {
-            const revertKey = pendingBoardTransition?.issueKey;
-            const revertStatus = pendingBoardTransition?.fromStatus;
             setPendingBoardTransition(null);
-            if (revertKey && revertStatus) {
-              setIssues((prev) =>
-                prev.map((i) => (i.key === revertKey ? { ...i, status: revertStatus as IssueStatus } : i))
-              );
-            }
-            loadData();
           }}
           onExecute={async (fields, comment, sendEmail) => {
+            if (!pendingBoardTransition) return;
             const { issueKey, targetTrans, toStatus } = pendingBoardTransition;
-            setPendingBoardTransition(null);
-            try {
-              await workflowService.executeTransition(issueKey, String(targetTrans.id), fields, comment, sendEmail);
-              toast.success(`Đã chuyển trạng thái ${issueKey} sang "${toStatus}"`);
-              loadData();
-            } catch (err: any) {
-              const msg = err?.response?.data?.message || err?.message || 'Chuyển trạng thái không thành công';
-              toast.error(msg);
-            }
+            const targetCategory = statuses.find(
+              (s) => s.name.toLowerCase() === toStatus.toLowerCase(),
+            )?.category;
+            await executePendingBoardTransition({
+              issueKey,
+              transitionId: targetTrans.id,
+              toStatus,
+              targetCategory,
+              fields,
+              comment,
+              sendEmail,
+              executeTransitionFn: workflowService.executeTransition,
+              applyOptimisticMove: (key, status, category) => {
+                setIssues((prev) => applyOptimisticStatusToIssues(prev, key, status, category));
+              },
+              closeModal: () => setPendingBoardTransition(null),
+              notifySuccess: (msg) => toast.success(msg),
+              reloadBoard: loadData,
+            });
           }}
         />
       )}

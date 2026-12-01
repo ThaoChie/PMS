@@ -104,6 +104,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         if (typeof window !== 'undefined') {
           localStorage.removeItem('epms_access_token');
           localStorage.removeItem(USER_STORAGE_KEY);
+          localStorage.removeItem('epms_current_project_id');
         }
         set({
           user: null,

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { Issue } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
+import { isDueDateOverdue } from '../../../utils/dateUtils';
+import { isIssueDone } from '../../dashboard/dashboardStats';
 import UserAvatar from '../../../components/common/UserAvatar';
 import PriorityTag from '../../../components/common/PriorityTag';
 import { Paperclip, Pencil, UserMinus, Calendar, Clock, Monitor } from 'lucide-react';
@@ -193,7 +195,9 @@ export default function AttributesPanel({
               {issue.dueDate ? (
                 <span
                   className={
-                    new Date(issue.dueDate) < new Date() ? 'text-[#E53E3E] font-medium' : 'text-[#1A1A1A]'
+                    isDueDateOverdue(issue.dueDate) && !isIssueDone(issue)
+                      ? 'text-[#E53E3E] font-medium'
+                      : 'text-[#1A1A1A]'
                   }
                 >
                   {issue.dueDate}

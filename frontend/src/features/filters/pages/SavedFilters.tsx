@@ -23,9 +23,11 @@ import { mapMemberToUser } from '../../../utils/member';
 import { useProjectStore } from '../../../store/projectStore';
 import { toast } from '../../../store/toastStore';
 import { MESSAGES } from '../../../constants/messages';
+import { navigateToSavedFilter } from '../../../utils/filterNavigation';
 import ShareFilterModal from '../components/ShareFilterModal';
 import SubscribeModal from '../components/SubscribeModal';
 import EditFilterModal from '../components/EditFilterModal';
+import { formatSendHour } from '../utils/digestSchedule';
 
 export function mapSavedFilter(raw: any): SavedFilter {
   let criteria: SavedFilterCriteria = {};
@@ -50,6 +52,7 @@ export function mapSavedFilter(raw: any): SavedFilter {
       : [],
     emailSubscription: !!raw?.emailSubscription,
     frequency: freq === 'daily' ? 'daily' : freq === 'weekly' ? 'weekly' : undefined,
+    sendHour: typeof raw?.sendHour === 'number' ? raw.sendHour : undefined,
     filters: criteria || {},
     isShared: !!raw?.isShared,
   };
@@ -178,11 +181,11 @@ export default function SavedFilters() {
     }
   }
 
-  async function handleSubscribe(frequency: 'daily' | 'weekly') {
+  async function handleSubscribe(frequency: 'daily' | 'weekly', sendHour: number) {
     if (!subscribingFilter) return;
     setBusyId(subscribingFilter.id);
     try {
-      await filterService.updateSubscription(subscribingFilter.id, true, frequency);
+      await filterService.updateSubscription(subscribingFilter.id, true, frequency, sendHour);
       toast.success(MESSAGES.FILTER.SUBSCRIBE_SUCCESS);
       await fetchFilters();
     } catch (err: any) {
@@ -207,13 +210,7 @@ export default function SavedFilters() {
   }
 
   function handleApply(f: SavedFilter) {
-    const targetProjectId =
-      f.filters?.projectIds?.[0] || (f.filters as any)?.projectId || currentProject?.id;
-    const path = targetProjectId
-      ? `/projects/${targetProjectId}/issues?filterId=${f.id}`
-      : `/issues?filterId=${f.id}`;
-    window.history.pushState({}, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    navigateToSavedFilter(f, currentProject?.id);
     toast.success(`Đang mở công việc theo bộ lọc "${f.name}"`);
   }
 
@@ -443,7 +440,7 @@ export default function SavedFilters() {
                         <div className="flex items-center gap-1 text-xs text-[#6B6B70]">
                           <Mail className="w-3 h-3" />
                           {f.emailSubscription
-                            ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'hàng tuần'})`
+                            ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'Thứ 2 hàng tuần'} · ${formatSendHour(f.sendHour)})`
                             : 'Đăng ký nhận email'}
                         </div>
                       </button>
@@ -513,6 +510,7 @@ export default function SavedFilters() {
         isOpen={!!subscribingFilter}
         filterName={subscribingFilter?.name || ''}
         initialFrequency={subscribingFilter?.frequency || 'weekly'}
+        initialSendHour={subscribingFilter?.sendHour}
         onClose={() => setSubscribingFilter(null)}
         onSubscribe={handleSubscribe}
       />

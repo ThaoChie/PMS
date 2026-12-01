@@ -11,6 +11,7 @@ import com.pms.backend.dao.UserRepository;
 import com.pms.backend.dto.CreateFilterRequest;
 import com.pms.backend.enu.ErrorCode;
 import com.pms.backend.exception.BusinessException;
+import com.pms.backend.model.FilterSubscription;
 import com.pms.backend.model.Project;
 import com.pms.backend.model.ProjectMember;
 import com.pms.backend.model.SavedFilter;
@@ -23,6 +24,10 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.pms.backend.util.DigestScheduleHelper;
+import java.time.DayOfWeek;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -113,10 +118,42 @@ public class SavedFilterServiceTest {
         when(filterRepository.findById(100L)).thenReturn(Optional.of(savedFilter));
         when(subscriptionRepository.findByFilterIdAndUserId(100L, 1L)).thenReturn(Optional.empty());
 
-        savedFilterService.updateSubscription(100L, "WEEKLY", owner);
+        savedFilterService.updateSubscription(100L, "WEEKLY", 9, owner);
 
-        verify(subscriptionRepository, times(1)).save(argThat(sub ->
-                "WEEKLY".equals(sub.getFrequency()) && sub.getNextRunAt() != null
-        ));
+        verify(subscriptionRepository, times(1)).save(argThat(sub -> {
+            if (!"WEEKLY".equals(sub.getFrequency()) || sub.getSendHour() != 9 || sub.getNextRunAt() == null) {
+                return false;
+            }
+            LocalDateTime vnTime = sub.getNextRunAt()
+                    .atZone(ZoneId.systemDefault())
+                    .withZoneSameInstant(DigestScheduleHelper.VIETNAM_ZONE)
+                    .toLocalDateTime();
+            return vnTime.getDayOfWeek() == DayOfWeek.MONDAY && vnTime.getHour() == 9 && vnTime.getMinute() == 0;
+        }));
+    }
+
+    @Test
+    void testShareFilter_WhenMemberRemovedOrMadePrivate_RevokesTheirSubscriptions() {
+        savedFilter.setIsShared(true);
+        savedFilter.getSharedUsers().add(authorizedUser);
+
+        FilterSubscription ownerSub = new FilterSubscription(savedFilter, owner, "DAILY", LocalDateTime.now().plusDays(1));
+        ownerSub.setId(201L);
+        FilterSubscription memberSub = new FilterSubscription(savedFilter, authorizedUser, "DAILY", LocalDateTime.now().plusDays(1));
+        memberSub.setId(202L);
+
+        when(filterRepository.findById(100L)).thenReturn(Optional.of(savedFilter));
+        when(subscriptionRepository.findByFilterId(100L)).thenReturn(List.of(ownerSub, memberSub));
+
+        // Owner clears shared users (turns filter private)
+        savedFilterService.shareFilter(100L, List.of(), owner);
+
+        assertFalse(savedFilter.getIsShared());
+        assertTrue(savedFilter.getSharedUsers().isEmpty());
+        verify(subscriptionRepository, times(1)).deleteAll(argThat((Iterable<FilterSubscription> list) -> {
+            List<FilterSubscription> items = new java.util.ArrayList<>();
+            list.forEach(items::add);
+            return items.size() == 1 && items.get(0).getId().equals(202L);
+        }));
     }
 }

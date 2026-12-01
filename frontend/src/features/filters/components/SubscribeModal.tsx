@@ -1,33 +1,42 @@
 import React, { useState, useEffect } from 'react';
-import { X, Mail } from 'lucide-react';
+import { X, Mail, Clock } from 'lucide-react';
+import {
+  DEFAULT_DIGEST_SEND_HOUR,
+  DIGEST_HOUR_OPTIONS,
+  describeDigestSchedule,
+} from '../utils/digestSchedule';
 
 interface SubscribeModalProps {
   isOpen: boolean;
   filterName: string;
   initialFrequency?: 'daily' | 'weekly';
+  initialSendHour?: number;
   onClose: () => void;
-  onSubscribe: (frequency: 'daily' | 'weekly') => void;
+  onSubscribe: (frequency: 'daily' | 'weekly', sendHour: number) => void;
 }
 
 export default function SubscribeModal({
   isOpen,
   filterName,
   initialFrequency = 'weekly',
+  initialSendHour = DEFAULT_DIGEST_SEND_HOUR,
   onClose,
   onSubscribe,
 }: SubscribeModalProps) {
   const [frequency, setFrequency] = useState<'daily' | 'weekly'>(initialFrequency);
+  const [sendHour, setSendHour] = useState<number>(initialSendHour);
 
   useEffect(() => {
     if (isOpen) {
       setFrequency(initialFrequency);
+      setSendHour(initialSendHour ?? DEFAULT_DIGEST_SEND_HOUR);
     }
-  }, [isOpen, initialFrequency]);
+  }, [isOpen, initialFrequency, initialSendHour]);
 
   if (!isOpen) return null;
 
   function handleConfirm() {
-    onSubscribe(frequency);
+    onSubscribe(frequency, sendHour);
     onClose();
   }
 
@@ -57,9 +66,35 @@ export default function SubscribeModal({
               className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] bg-white"
             >
               <option value="daily">Hàng ngày (Daily digest)</option>
-              <option value="weekly">Hàng tuần (Weekly digest - thứ 2)</option>
+              <option value="weekly">Hàng tuần (Thứ 2 hàng tuần)</option>
             </select>
           </div>
+
+          <div>
+            <label
+              htmlFor="subscribe-send-hour"
+              className="block text-xs font-medium text-[#1A1A1A] mb-1.5 flex items-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5 text-[#6B6B70]" />
+              <span>Khung giờ gửi (giờ Việt Nam)</span>
+            </label>
+            <select
+              id="subscribe-send-hour"
+              value={sendHour}
+              onChange={(e) => setSendHour(Number(e.target.value))}
+              className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] bg-white"
+            >
+              {DIGEST_HOUR_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <p className="text-[11px] text-[#6B6B70] bg-[#FAF9F6] border border-[#E5E5E7] rounded-lg px-3 py-2 leading-relaxed">
+            {describeDigestSchedule(frequency, sendHour)}
+          </p>
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button

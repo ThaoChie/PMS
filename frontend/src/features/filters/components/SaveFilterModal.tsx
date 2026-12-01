@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { X, Bookmark, Mail } from 'lucide-react';
+import {
+  DEFAULT_DIGEST_SEND_HOUR,
+  DIGEST_HOUR_OPTIONS,
+  describeDigestSchedule,
+} from '../utils/digestSchedule';
 
 export interface SaveFilterData {
   name: string;
   emailSubscription?: boolean;
   frequency?: 'daily' | 'weekly';
+  sendHour?: number;
 }
 
 interface SaveFilterModalProps {
@@ -17,6 +23,7 @@ export default function SaveFilterModal({ isOpen, onClose, onSave }: SaveFilterM
   const [name, setName] = useState('');
   const [subscribeEmail, setSubscribeEmail] = useState(false);
   const [frequency, setFrequency] = useState<'daily' | 'weekly'>('daily');
+  const [sendHour, setSendHour] = useState<number>(DEFAULT_DIGEST_SEND_HOUR);
   const [saving, setSaving] = useState(false);
 
   if (!isOpen) return null;
@@ -30,9 +37,11 @@ export default function SaveFilterModal({ isOpen, onClose, onSave }: SaveFilterM
         name: name.trim(),
         emailSubscription: subscribeEmail,
         frequency: subscribeEmail ? frequency : undefined,
+        sendHour: subscribeEmail ? sendHour : undefined,
       });
       setName('');
       setSubscribeEmail(false);
+      setSendHour(DEFAULT_DIGEST_SEND_HOUR);
       onClose();
     } finally {
       setSaving(false);
@@ -105,9 +114,32 @@ export default function SaveFilterModal({ isOpen, onClose, onSave }: SaveFilterM
                       onChange={() => setFrequency('weekly')}
                       className="text-[#E53E3E] focus:ring-[#E53E3E]"
                     />
-                    <span>Hàng tuần</span>
+                    <span>Hàng tuần (Thứ 2)</span>
                   </label>
                 </div>
+                <div className="pt-1.5">
+                  <label
+                    htmlFor="save-filter-send-hour"
+                    className="block text-[10px] font-medium text-[#6B6B70] uppercase mb-1"
+                  >
+                    Khung giờ gửi (giờ Việt Nam)
+                  </label>
+                  <select
+                    id="save-filter-send-hour"
+                    value={sendHour}
+                    onChange={(e) => setSendHour(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] bg-white"
+                  >
+                    {DIGEST_HOUR_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-[11px] text-[#6B6B70] leading-snug pt-0.5">
+                  {describeDigestSchedule(frequency, sendHour)}
+                </p>
               </div>
             )}
           </div>

@@ -17,6 +17,7 @@ export const filterService = {
     sharedWithUserIds?: string[];
     emailSubscription?: boolean;
     frequency?: 'daily' | 'weekly';
+    sendHour?: number;
   }): Promise<ApiResponse<SavedFilter>> {
     return axiosClient.post('/filters', data);
   },
@@ -45,10 +46,14 @@ export const filterService = {
     id: string,
     enabled: boolean,
     frequency?: 'daily' | 'weekly',
+    sendHour?: number,
   ): Promise<ApiResponse<void>> {
     if (!enabled) {
       return axiosClient.delete(`/filters/${id}/subscription`);
     }
-    return axiosClient.put(`/filters/${id}/subscription`, { frequency });
+    return axiosClient.put(`/filters/${id}/subscription`, {
+      frequency,
+      ...(typeof sendHour === 'number' ? { sendHour } : {}),
+    });
   },
 };

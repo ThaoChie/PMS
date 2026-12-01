@@ -114,6 +114,7 @@ export default function IssueDetailPage({
         description: raw.description || '',
         type: raw.type,
         status: raw.status,
+        statusCategory: raw.statusCategory,
         priority: raw.priority,
         assignee: raw.assignee ? mapUserResponseToUser(raw.assignee) : undefined,
         reporter: mapUserResponseToUser(raw.reporter),
@@ -228,7 +229,13 @@ export default function IssueDetailPage({
   }
 
   /** Chuyển trạng thái theo đúng transition đã cấu hình trong Workflow (BR-WF-01) */
-  async function handleStatusTransition(transition: any, fields?: Record<string, any>, comment?: string, sendEmail?: boolean) {
+  async function handleStatusTransition(
+    transition: any,
+    fields?: Record<string, any>,
+    comment?: string,
+    sendEmail?: boolean,
+    rethrowOnError = false,
+  ) {
     if (!issue || !transition?.id) return;
     const reqField = (transition.requiredFields || transition.requiresField || '').trim();
     if (reqField && !fields) {
@@ -243,6 +250,9 @@ export default function IssueDetailPage({
       await workflowService.executeTransition(issue.key, String(transition.id), fields, comment, sendEmail);
       await fetchDetail();
     } catch (err: any) {
+      if (rethrowOnError) {
+        throw err;
+      }
       setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể chuyển trạng thái');
     } finally {
       setActionLoading(false);
@@ -700,10 +710,10 @@ export default function IssueDetailPage({
           }}
           canSendFeedbackEmail={isPmOrAdmin}
           onClose={() => setPendingTransition(null)}
-          onExecute={(fields, comment, sendEmail) => {
+          onExecute={async (fields, comment, sendEmail) => {
             const trans = pendingTransition;
+            await handleStatusTransition(trans, fields, comment, sendEmail, true);
             setPendingTransition(null);
-            handleStatusTransition(trans, fields, comment, sendEmail);
           }}
         />
       )}

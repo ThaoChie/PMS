@@ -7,6 +7,7 @@ import ForgotPassword from './features/auth/pages/ForgotPassword';
 import ResetPassword from './features/auth/pages/ResetPassword';
 import Shell from './components/Shell';
 import Dashboard from './components/Dashboard';
+import RecentActivitiesPage from './features/dashboard/RecentActivitiesPage';
 import MyProfile from './features/profile/pages/Profile';
 import NotificationCenter from './components/profile/NotificationCenter';
 import ProjectList from './features/projects/pages/ProjectList';
@@ -60,12 +61,14 @@ export default function App() {
       if (p === '/projects') return 'projects';
       if (p.includes('/invitations')) return 'invitations';
       if (p.includes('/notifications')) return 'notifications';
+      if (p === '/activities') return 'activities';
       if (p.includes('/approvals')) return 'approvals' as Screen;
 
       // Issue detail initial detection: /projects/:proj/issues/:key OR /issues/:key
       const issueInitMatch = p.match(/\/issues\/([A-Za-z0-9_-]+)/);
       if (issueInitMatch && issueInitMatch[1].toLowerCase() !== 'issues') return 'issue-detail';
 
+      if (p.match(/^\/projects\/[^/]+\/dashboard/)) return 'dashboard';
       if (p.match(/^\/projects\/[^/]+\/board/)) return 'board';
       if (p.match(/^\/projects\/[^/]+\/issues/)) return 'issues';
       if (p.match(/^\/projects\/[^/]+\/reports/)) return 'reports';
@@ -154,6 +157,10 @@ export default function App() {
       setCurrentScreen('notifications');
       return;
     }
+    if (pathname === '/activities') {
+      setCurrentScreen('activities');
+      return;
+    }
     if (pathname.includes('/approvals')) {
       setCurrentScreen('approvals' as Screen);
       return;
@@ -181,9 +188,9 @@ export default function App() {
       return;
     }
 
-    // 4. Project scoped routes (/projects/:id/(settings/members|board|issues|reports|members|settings|workflows|custom-fields))
+    // 4. Project scoped routes (/projects/:id/(dashboard|settings/members|board|issues|reports|members|settings|workflows|custom-fields))
     const projectSubMatch = pathname.match(
-      /^\/projects\/([^/]+)\/(settings\/members|board|issues|reports|members|settings|workflows|workflow|custom-fields)/,
+      /^\/projects\/([^/]+)\/(dashboard|settings\/members|board|issues|reports|members|settings|workflows|workflow|custom-fields)/,
     );
     if (projectSubMatch) {
       const projIdOrKey = decodeURIComponent(projectSubMatch[1]);
@@ -198,7 +205,8 @@ export default function App() {
         }
       }
 
-      if (sub === 'board') setCurrentScreen('board');
+      if (sub === 'dashboard') setCurrentScreen('dashboard');
+      else if (sub === 'board') setCurrentScreen('board');
       else if (sub === 'issues') setCurrentScreen('issues');
       else if (sub === 'reports') setCurrentScreen('reports');
       else if (sub === 'members' || sub === 'settings/members') {
@@ -378,7 +386,7 @@ export default function App() {
 
     switch (screen) {
       case 'dashboard':
-        window.history.pushState({}, '', '/dashboard');
+        window.history.pushState({}, '', pid ? `/projects/${pid}/dashboard` : '/dashboard');
         break;
       case 'board':
         if (pid) {
@@ -444,6 +452,9 @@ export default function App() {
       case 'notifications':
         window.history.pushState({}, '', '/notifications');
         break;
+      case 'activities':
+        window.history.pushState({}, '', '/activities');
+        break;
       case 'approvals' as Screen:
         window.history.pushState({}, '', '/approvals');
         break;
@@ -458,7 +469,7 @@ export default function App() {
     setActiveIssueKey(null);
     const pid = proj.id;
     if (currentScreen === 'dashboard') {
-      window.history.pushState({}, '', '/dashboard');
+      window.history.pushState({}, '', `/projects/${pid}/dashboard`);
     } else if (currentScreen === 'board') {
       window.history.pushState({}, '', `/projects/${pid}/board`);
     } else if (currentScreen === 'issues' || currentScreen === 'issue-detail') {
@@ -586,6 +597,8 @@ export default function App() {
         return <Invitations onNavigate={handleNavigate} />;
       case 'notifications':
         return <NotificationCenter onNavigate={handleNavigate} />;
+      case 'activities':
+        return <RecentActivitiesPage onSelectIssue={handleSelectIssue} onNavigate={handleNavigate} />;
       case 'projects':
         return (
           <ProjectList

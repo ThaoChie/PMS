@@ -49,22 +49,79 @@ interface ProjectState {
   fetchProjects: (params?: { q?: string; sort?: string }) => Promise<Project[]>;
 }
 
+export const LAST_PROJECT_STORAGE_KEY = 'epms_current_project_id';
+
+function readSavedProjectId(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage.getItem(LAST_PROJECT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedProjectId(projectId?: string | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (projectId) {
+      window.localStorage.setItem(LAST_PROJECT_STORAGE_KEY, String(projectId));
+    } else {
+      window.localStorage.removeItem(LAST_PROJECT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in private/restricted environments
+  }
+}
+
+function readProjectIdentifierFromLocation(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.location?.pathname) return null;
+    const match = window.location.pathname.match(/^\/projects\/([^/]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function findProjectByIdOrKey(list: Project[], idOrKey: string | null): Project | undefined {
+  if (!idOrKey) return undefined;
+  const normalized = idOrKey.toLowerCase();
+  return list.find(
+    (p) => String(p.id) === String(idOrKey) || p.key.toLowerCase() === normalized,
+  );
+}
+
+function resolveTargetProject(list: Project[], currentProject: Project | null): Project | null {
+  const fromUrl = findProjectByIdOrKey(list, readProjectIdentifierFromLocation());
+  if (fromUrl) return fromUrl;
+
+  if (currentProject) {
+    const matchingCurrent = list.find((p) => String(p.id) === String(currentProject.id));
+    if (matchingCurrent) return matchingCurrent;
+  }
+
+  const fromStorage = findProjectByIdOrKey(list, readSavedProjectId());
+  if (fromStorage) return fromStorage;
+
+  return list[0] || null;
+}
+
 export const useProjectStore = create<ProjectState>((set, get) => ({
   projects: [],
   currentProject: null,
   myProjectRole: 'pm',
   isLoading: false,
 
-  setCurrentProject: (currentProject) =>
+  setCurrentProject: (currentProject) => {
+    writeSavedProjectId(currentProject?.id ?? null);
     set({
       currentProject,
       myProjectRole: currentProject?.myRole || 'pm',
-    }),
+    });
+  },
   setProjects: (projects) => {
-    const cur = get().currentProject;
-    const target = cur && projects.some((p) => String(p.id) === String(cur.id))
-      ? projects.find((p) => String(p.id) === String(cur.id)) || cur
-      : projects[0] || null;
+    const target = resolveTargetProject(projects, get().currentProject);
+    writeSavedProjectId(target?.id ?? null);
     set({
       projects,
       currentProject: target,
@@ -73,12 +130,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   },
   setMyProjectRole: (myProjectRole) => set({ myProjectRole }),
 
-  addProject: (project) =>
+  addProject: (project) => {
+    writeSavedProjectId(project.id);
     set((state) => ({
       projects: [project, ...state.projects.filter((p) => String(p.id) !== String(project.id))],
       currentProject: project,
       myProjectRole: project.myRole || 'pm',
-    })),
+    }));
+  },
 
   updateProject: (id, data) =>
     set((state) => ({
@@ -95,10 +154,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       const res = await projectService.getProjects(params);
       const rawList = res?.data?.content || (res?.data as any)?.items || (Array.isArray(res?.data) ? res.data : []);
       const list = rawList.map(mapProjectResponseToProject);
-      const cur = get().currentProject;
-      const target = cur && list.some((p) => String(p.id) === String(cur.id))
-        ? list.find((p) => String(p.id) === String(cur.id)) || cur
-        : list[0] || null;
+      const target = resolveTargetProject(list, get().currentProject);
+      writeSavedProjectId(target?.id ?? null);
       set({
         projects: list,
         currentProject: target,

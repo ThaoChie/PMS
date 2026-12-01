@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowUp, ArrowDown, AlertOctagon, Minus } from 'lucide-react';
 import type { Priority } from '../../types';
+import { getPriorityDisplay } from '../../constants/enums';
 
 interface PriorityTagProps {
   priority: Priority;
@@ -45,7 +46,7 @@ export default function PriorityTag({
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${colorClass} ${className}`}
     >
       {showIcon && icon}
-      {priority}
+      {getPriorityDisplay(priority).label}
     </span>
   );
 }

@@ -21,12 +21,16 @@ export default function TransitionEditor({
   useEffect(() => {
     if (transition) {
       setEditIsApproval(Boolean(transition.isApprovalStep));
+    } else {
+      setEditIsApproval(false);
     }
-  }, [transition?.isApprovalStep]);
+  }, [transition?.id, transition?.from, transition?.to, transition?.isApprovalStep]);
 
   useEffect(() => {
     if (transition) {
       setEditRequiresField(transition.requiresField ?? (transition as any).requiredFields ?? '');
+    } else {
+      setEditRequiresField('');
     }
   }, [transition?.id, transition?.from, transition?.to, transition?.requiresField, (transition as any)?.requiredFields]);
 

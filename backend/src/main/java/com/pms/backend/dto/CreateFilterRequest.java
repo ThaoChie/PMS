@@ -12,6 +12,7 @@ public class CreateFilterRequest {
     private List<Long> sharedWithUserIds;
     private Boolean emailSubscription;
     private String frequency;
+    private Integer sendHour;
 
     public CreateFilterRequest() {}
 
@@ -32,4 +33,7 @@ public class CreateFilterRequest {
 
     public String getFrequency() { return frequency; }
     public void setFrequency(String frequency) { this.frequency = frequency; }
+
+    public Integer getSendHour() { return sendHour; }
+    public void setSendHour(Integer sendHour) { this.sendHour = sendHour; }
 }

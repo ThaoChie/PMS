@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KanbanSquare, ListTodo, Bug, Clock, FolderGit2 } from 'lucide-react';
 import type { Issue, NotificationItem, Role, SavedFilter } from '../../types';
 import { useProjectStore } from '../../store/projectStore';
 import { issueService } from '../../services/issueService';
-import { dashboardService, type DashboardActivity } from '../../services/dashboardService';
+import { dashboardService } from '../../services/dashboardService';
 import { mapUserResponseToUser } from '../../store/authStore';
 import { MESSAGES } from '../../constants/messages';
 import ErrorState from '../../components/common/ErrorState';
@@ -11,7 +11,19 @@ import { AssignedIssuesWidget } from './AssignedIssuesWidget';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { WatchingWidget } from './WatchingWidget';
 import { SavedFiltersWidget } from './SavedFiltersWidget';
+import { activityToItem } from './activityUtils';
+import { mapSavedFilter } from '../filters';
+import {
+  navigateToIssuesQuickFilter,
+  navigateToSavedFilter,
+} from '../../utils/filterNavigation';
 import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../utils/issueEvents';
+import {
+  countOpenBugs,
+  countOpenIssues,
+  countOverdueIssues,
+  countPendingApprovalIssues,
+} from './dashboardStats';
 
 interface DashboardProps {
   role: Role;
@@ -27,6 +39,7 @@ function mapIssue(item: any): Issue {
     description: item?.description || '',
     type: item?.type,
     status: item?.status,
+    statusCategory: item?.statusCategory,
     priority: item?.priority,
     assignee: item?.assignee ? mapUserResponseToUser(item.assignee) : undefined,
     reporter: item?.reporter
@@ -46,38 +59,6 @@ function mapIssue(item: any): Issue {
   } as Issue;
 }
 
-/** Hoạt động từ audit log hiển thị lại bằng khung NotificationItem của widget */
-function activityToItem(a: DashboardActivity): NotificationItem {
-  return {
-    id: String(a.id),
-    type: 'workflow',
-    title: `${a.actor || 'Ai đó'} ${a.action || 'đã cập nhật'} ${a.issueKey || ''}`.trim(),
-    description: a.issueSummary || '',
-    isRead: true,
-    createdAt: a.timestamp || new Date().toISOString(),
-  };
-}
-
-function mapSavedFilter(raw: any): SavedFilter {
-  return {
-    id: String(raw?.id ?? ''),
-    name: raw?.name || '',
-    owner: mapUserResponseToUser(raw?.owner),
-    sharedWith: Array.isArray(raw?.sharedWith)
-      ? raw.sharedWith.map((u: any) => mapUserResponseToUser(u))
-      : [],
-    emailSubscription: !!raw?.emailSubscription,
-    frequency: raw?.frequency === 'daily' ? 'daily' : undefined,
-    filters: (raw?.filters as any) || {},
-    isShared: !!raw?.isShared,
-  };
-}
-
-function isDone(status: any): boolean {
-  const s = String(status || '').toUpperCase();
-  return s === 'DONE' || s === 'HOÀN THÀNH';
-}
-
 export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps) {
   const currentProject = useProjectStore((s) => s.currentProject);
 
@@ -92,31 +73,48 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
   // Dữ liệu chỉ số của dự án đang chọn
   const [projectIssues, setProjectIssues] = useState<Issue[]>([]);
   const [loadingStats, setLoadingStats] = useState(false);
+  const dashboardRequestSeqRef = useRef(0);
+  const statsRequestSeqRef = useRef(0);
 
   // silent = tải ngầm (định kỳ), không bật khung "đang tải" để màn hình không nhấp nháy
   const fetchDashboard = useCallback(async (silent: boolean = false) => {
+    const requestId = ++dashboardRequestSeqRef.current;
     if (!silent) {
       setLoadingDashboard(true);
       setDashboardFailed(false);
     }
     try {
-      const res = await dashboardService.getDashboardData();
+      const res = await dashboardService.getDashboardData(currentProject?.id);
+      if (requestId !== dashboardRequestSeqRef.current) return;
       const data = res?.data;
-      setAssignedIssues((data?.assignedIssues || []).map(mapIssue));
-      setWatchingIssues((data?.watchingIssues || []).map(mapIssue));
+      const mappedAssigned = (data?.assignedIssues || []).map(mapIssue);
+      const mappedWatching = (data?.watchingIssues || []).map(mapIssue);
+      const scopedPid = currentProject?.id ? String(currentProject.id) : null;
+      setAssignedIssues(
+        scopedPid
+          ? mappedAssigned.filter((i) => !i.projectId || String(i.projectId) === scopedPid)
+          : mappedAssigned,
+      );
+      setWatchingIssues(
+        scopedPid
+          ? mappedWatching.filter((i) => !i.projectId || String(i.projectId) === scopedPid)
+          : mappedWatching,
+      );
       setActivities((data?.recentActivities || []).map(activityToItem));
       setSavedFilters((data?.savedFilters || []).map(mapSavedFilter));
     } catch {
-      if (silent) return; // lỗi mạng thoáng qua khi tải ngầm: giữ dữ liệu đang hiện
+      if (silent || requestId !== dashboardRequestSeqRef.current) return; // lỗi mạng thoáng qua khi tải ngầm: giữ dữ liệu đang hiện
       setDashboardFailed(true);
       setAssignedIssues([]);
       setWatchingIssues([]);
       setActivities([]);
       setSavedFilters([]);
     } finally {
-      if (!silent) setLoadingDashboard(false);
+      if (!silent && requestId === dashboardRequestSeqRef.current) {
+        setLoadingDashboard(false);
+      }
     }
-  }, []);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     fetchDashboard();
@@ -149,68 +147,61 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
     };
   }, [fetchDashboard]);
 
+  const fetchProjectIssues = useCallback(
+    async (silent: boolean = false) => {
+      const requestId = ++statsRequestSeqRef.current;
+      if (!currentProject?.id) {
+        setProjectIssues([]);
+        setLoadingStats(false);
+        return;
+      }
+      if (!silent) {
+        setLoadingStats(true);
+      }
+      try {
+        const { items } = await issueService.getAllIssues(currentProject.id);
+        if (requestId !== statsRequestSeqRef.current) return;
+        setProjectIssues(items.map(mapIssue));
+      } catch {
+        if (!silent && requestId === statsRequestSeqRef.current) {
+          setProjectIssues([]);
+        }
+      } finally {
+        if (!silent && requestId === statsRequestSeqRef.current) {
+          setLoadingStats(false);
+        }
+      }
+    },
+    [currentProject?.id],
+  );
+
   // Lắng nghe sự kiện thay đổi công việc để cập nhật Dashboard real-time
   useEffect(() => {
     const handleIssuesChanged = (e: Event) => {
       const detail = (e as CustomEvent<IssueEventDetail>)?.detail;
       if (!detail?.projectId || !currentProject?.id || String(detail.projectId) === String(currentProject.id)) {
         fetchDashboard(true);
-        if (currentProject?.id) {
-          issueService
-            .getIssues(currentProject.id, { page: 1, size: 500 })
-            .then((res) => {
-              const raw: any = res?.data?.content || (res?.data as any) || [];
-              setProjectIssues(Array.isArray(raw) ? raw.map(mapIssue) : []);
-            })
-            .catch(() => {});
-        }
+        fetchProjectIssues(true);
       }
     };
 
     window.addEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
-  }, [fetchDashboard, currentProject?.id]);
+  }, [fetchDashboard, fetchProjectIssues, currentProject?.id]);
 
   useEffect(() => {
-    if (!currentProject?.id) {
-      setProjectIssues([]);
-      return;
-    }
-    let active = true;
-    setLoadingStats(true);
-    issueService
-      .getIssues(currentProject.id, { page: 1, size: 500 })
-      .then((res) => {
-        if (!active) return;
-        const raw: any = res?.data?.content || (res?.data as any) || [];
-        setProjectIssues(Array.isArray(raw) ? raw.map(mapIssue) : []);
-      })
-      .catch(() => {
-        if (active) setProjectIssues([]);
-      })
-      .finally(() => {
-        if (active) setLoadingStats(false);
-      });
-  return () => {
-      active = false;
-    };
-  }, [currentProject?.id]);
+    fetchProjectIssues(false);
+  }, [fetchProjectIssues]);
 
-  const openIssues = projectIssues.filter((i) => !isDone(i.status));
-  const bugCount = projectIssues.filter((i) => String(i.type).toUpperCase() === 'BUG').length;
-  const pendingApproval = projectIssues.filter(
-    (i) =>
-      String(i.status).toLowerCase().includes('approval') ||
-      String(i.status).toLowerCase().includes('xác nhận'),
-  ).length;
-  const overdueCount = projectIssues.filter(
-    (i) => i.dueDate && new Date(i.dueDate) < new Date() && !isDone(i.status),
-  ).length;
+  const openIssueCount = countOpenIssues(projectIssues);
+  const bugCount = countOpenBugs(projectIssues);
+  const pendingApproval = countPendingApprovalIssues(projectIssues);
+  const overdueCount = countOverdueIssues(projectIssues);
 
   const stats = [
     {
       label: 'Việc đang mở',
-      value: openIssues.length,
+      value: openIssueCount,
       icon: ListTodo,
       sub: currentProject ? `Dự án ${currentProject.name}` : 'Chưa chọn dự án',
     },
@@ -238,16 +229,10 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
 
   function handleSelectSavedFilter(filterId: string) {
     const targetFilter = savedFilters.find((f) => String(f.id) === String(filterId));
-    const pid =
-      targetFilter?.filters?.projectIds?.[0] ||
-      (targetFilter?.filters as any)?.projectId ||
-      currentProject?.id;
-    const path = pid ? `/projects/${pid}/issues?filterId=${filterId}` : `/issues?filterId=${filterId}`;
-    window.history.pushState({}, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    if (onNavigate) {
-      onNavigate('issues');
-    }
+    navigateToSavedFilter(
+      targetFilter ?? { id: filterId, filters: {} },
+      currentProject?.id,
+    );
   }
 
   return (
@@ -315,6 +300,8 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
             issues={assignedIssues.slice(0, 5)}
             onSelectIssue={onSelectIssue}
             onNavigate={onNavigate}
+            projectLabel={currentProject?.name}
+            onViewAll={() => navigateToIssuesQuickFilter('MY_OPEN', currentProject?.id)}
           />
 
           {/* Việc tôi đang theo dõi (giả định A-07) */}
@@ -322,10 +309,16 @@ export default function Dashboard({ onSelectIssue, onNavigate }: DashboardProps)
             issues={watchingIssues.slice(0, 5)}
             onSelectIssue={onSelectIssue}
             onNavigate={onNavigate}
+            projectLabel={currentProject?.name}
+            onViewAll={() => navigateToIssuesQuickFilter('WATCHING', currentProject?.id)}
           />
 
           {/* Hoạt động gần đây — lấy từ audit log (giả định A-08) */}
-          <RecentActivityWidget notifications={activities.slice(0, 5)} onNavigate={onNavigate} />
+          <RecentActivityWidget
+            notifications={activities.slice(0, 5)}
+            onSelectIssue={onSelectIssue}
+            onNavigate={onNavigate}
+          />
 
           {/* Bộ lọc đã lưu */}
           <SavedFiltersWidget

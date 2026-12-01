@@ -132,3 +132,36 @@ export enum ApprovalApplyStatus {
   APPLIED = 'APPLIED',
   FAILED = 'FAILED',
 }
+
+export interface PriorityDisplay {
+  value: string;
+  label: string;
+  badgeClass: string;
+}
+
+const PRIORITY_LABEL_MAP: Record<string, string> = {
+  ...Object.fromEntries(PRIORITY_OPTIONS.map((opt) => [opt.value, opt.label])),
+  CRITICAL: 'Khẩn cấp nhất',
+};
+
+const PRIORITY_COLOR_MAP: Record<string, string> = {
+  HIGHEST: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/25',
+  CRITICAL: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/25',
+  HIGH: 'text-[#D97706] bg-[#FEF3C7] border-[#F59E0B]/35',
+  MEDIUM: 'text-[#2563EB] bg-[#EFF6FF] border-[#3B82F6]/35',
+  LOW: 'text-[#52525B] bg-[#F4F4F5] border-[#D4D4D8]',
+  LOWEST: 'text-[#9B9B9F] bg-[#FAFAFA] border-[#E5E5E7]',
+};
+
+/**
+ * Chuẩn hóa mã độ ưu tiên thành nhãn tiếng Việt và lớp màu phân biệt từng cấp độ.
+ */
+export function getPriorityDisplay(priority?: string | null): PriorityDisplay {
+  const normalized = String(priority || '').trim().toUpperCase();
+  return {
+    value: normalized || 'MEDIUM',
+    label: PRIORITY_LABEL_MAP[normalized] || String(priority || 'Trung bình'),
+    badgeClass:
+      PRIORITY_COLOR_MAP[normalized] || 'text-[#52525B] bg-[#F4F4F5] border-[#D4D4D8]',
+  };
+}
