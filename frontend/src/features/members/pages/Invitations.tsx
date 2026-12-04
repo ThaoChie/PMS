@@ -4,6 +4,7 @@ import InvitationCard from '../components/InvitationCard';
 import InvitationFeedbackBanner from '../../../components/common/InvitationFeedbackBanner';
 import { invitationService } from '../../../services/invitationService';
 import { useProjectStore } from '../../../store/projectStore';
+import { useNotificationStore } from '../../../store/notificationStore';
 import {
   buildInvitationActionFeedback,
   type InvitationActionFeedback,
@@ -58,6 +59,7 @@ export default function Invitations({ onNavigate }: InvitationsProps = {}) {
       const res = await invitationService.getMyInvitations();
       const list = Array.isArray(res?.data) ? res.data.map(mapRawInvitation) : [];
       setInvitations(list);
+      useNotificationStore.getState().setPendingInvitationsCount(list.length);
     } catch (err: any) {
       if (!options?.silent) {
         setFeedback(
@@ -86,7 +88,12 @@ export default function Invitations({ onNavigate }: InvitationsProps = {}) {
     setFeedback(null);
     try {
       await invitationService.acceptInvitation(id);
-      setInvitations((prev) => prev.filter((inv) => inv.id !== id));
+      setInvitations((prev) => {
+        const next = prev.filter((inv) => inv.id !== id);
+        useNotificationStore.getState().setPendingInvitationsCount(next.length);
+        return next;
+      });
+      await useNotificationStore.getState().markInvitationNotificationsAsRead(id);
       await activateJoinedProject(acceptedInv?.projectId, acceptedInv?.projectName);
       setFeedback(
         buildInvitationActionFeedback({
@@ -117,7 +124,12 @@ export default function Invitations({ onNavigate }: InvitationsProps = {}) {
     setFeedback(null);
     try {
       await invitationService.declineInvitation(id);
-      setInvitations((prev) => prev.filter((inv) => inv.id !== id));
+      setInvitations((prev) => {
+        const next = prev.filter((inv) => inv.id !== id);
+        useNotificationStore.getState().setPendingInvitationsCount(next.length);
+        return next;
+      });
+      await useNotificationStore.getState().markInvitationNotificationsAsRead(id);
       setFeedback(
         buildInvitationActionFeedback({
           action: 'declined',

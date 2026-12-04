@@ -21,6 +21,7 @@ import {
   resolveNotificationTarget,
   executeNotificationNavigation,
 } from '../../utils/notificationNavigation';
+import { localizeNotificationDescription } from '../../utils/invitationStatus';
 
 interface TopbarProps {
   role?: Role;
@@ -210,7 +211,7 @@ export default function Topbar({
                           {n.title}
                         </p>
                         <p className="text-[11px] text-[#6B6B70] mt-0.5 line-clamp-2">
-                          {n.description}
+                          {localizeNotificationDescription(n.description)}
                         </p>
                         <p className="text-[10px] text-[#9B9B9F] mt-1">
                           {formatRelativeTime(n.createdAt, now)}

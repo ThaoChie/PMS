@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   LayoutDashboard,
   KanbanSquare,
@@ -18,6 +18,7 @@ import ProjectBadge from '../../features/projects/components/ProjectBadge';
 import UserMenu from './UserMenu';
 import UserAvatar from '../common/UserAvatar';
 import { useUIStore } from '../../store/uiStore';
+import { useNotificationStore } from '../../store/notificationStore';
 import ApprovalNavItem from '../../features/approvals/components/ApprovalNavItem';
 
 const NAV_ITEMS = [
@@ -62,7 +63,15 @@ export default function Sidebar({
   const isSidebarCollapsed = useUIStore((s) => s.isSidebarCollapsed);
   const isMobileSidebarOpen = useUIStore((s) => s.isMobileSidebarOpen);
   const setMobileSidebarOpen = useUIStore((s) => s.setMobileSidebarOpen);
+  const pendingInvitationsCount = useNotificationStore((s) => s.pendingInvitationsCount);
+  const fetchPendingInvitationsCount = useNotificationStore((s) => s.fetchPendingInvitationsCount);
   const canSeeSettings = role === 'admin' || role === 'pm';
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchPendingInvitationsCount();
+    }
+  }, [user?.id, fetchPendingInvitationsCount]);
 
   const handleNavClick = (id: Screen) => {
     setMobileSidebarOpen(false);
@@ -140,24 +149,39 @@ export default function Sidebar({
 
       {/* Main navigation */}
       <nav className="flex-1 px-2.5 py-2 space-y-1 overflow-y-auto">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            title={isSidebarCollapsed ? label : undefined}
-            className={`w-full flex items-center rounded-lg text-sm min-h-[44px] transition-colors text-left ${
-              isSidebarCollapsed ? 'md:justify-center md:px-0 md:py-2.5 gap-2.5 px-3 py-2.5' : 'gap-2.5 px-3 py-2.5'
-            } ${
-              currentScreen === id
-                ? 'bg-white text-[#1A1A1A] font-medium border border-[#E5E5E7]'
-                : 'text-[#6B6B70] hover:bg-white/60 hover:text-[#1A1A1A]'
-            }`}
-            onClick={() => handleNavClick(id)}
-          >
-            <Icon className="w-4 h-4 shrink-0" />
-            <span className={`truncate ${isSidebarCollapsed ? 'md:hidden' : ''}`}>{label}</span>
-          </button>
-        ))}
+        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          const badgeCount = id === 'invitations' ? pendingInvitationsCount : 0;
+          return (
+            <button
+              key={id}
+              type="button"
+              title={isSidebarCollapsed ? label : undefined}
+              className={`w-full flex items-center rounded-lg text-sm min-h-[44px] transition-colors text-left relative ${
+                isSidebarCollapsed ? 'md:justify-center md:px-0 md:py-2.5 gap-2.5 px-3 py-2.5' : 'gap-2.5 px-3 py-2.5'
+              } ${
+                currentScreen === id
+                  ? 'bg-white text-[#1A1A1A] font-medium border border-[#E5E5E7]'
+                  : 'text-[#6B6B70] hover:bg-white/60 hover:text-[#1A1A1A]'
+              }`}
+              onClick={() => handleNavClick(id)}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className={`truncate flex-1 ${isSidebarCollapsed ? 'md:hidden' : ''}`}>{label}</span>
+              {badgeCount > 0 && (
+                <span
+                  data-testid="invitations-nav-badge"
+                  className={`${
+                    isSidebarCollapsed
+                      ? 'md:absolute md:top-1.5 md:right-1.5 md:min-w-[16px] md:h-4 md:px-1'
+                      : 'min-w-[18px] h-[18px] px-1.5'
+                  } inline-flex items-center justify-center rounded-full bg-[#E53E3E] text-white text-[10px] font-bold leading-none shrink-0`}
+                >
+                  {badgeCount > 99 ? '99+' : badgeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
 
         <ApprovalNavItem
           currentScreen={currentScreen}

@@ -31,9 +31,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class InvitationServiceImpl implements IInvitationService {
+
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
     private final InvitationRepository invitationRepository;
     private final ProjectRepository projectRepository;
@@ -95,6 +99,9 @@ public class InvitationServiceImpl implements IInvitationService {
         }
 
         Optional<User> recipientOpt = userRepository.findByEmailIgnoreCase(email);
+        if (recipientOpt.isEmpty()) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND, "Email này không tồn tại");
+        }
         assertNotAlreadyMember(projectId, recipientOpt);
 
         LocalDateTime now = LocalDateTime.now();
@@ -118,6 +125,9 @@ public class InvitationServiceImpl implements IInvitationService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Email không được để trống");
         }
         String email = request.getEmail().trim().toLowerCase();
+        if (!EMAIL_PATTERN.matcher(email).matches()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Địa chỉ email không đúng định dạng");
+        }
         if (inviter != null && inviter.getEmail() != null && email.equalsIgnoreCase(inviter.getEmail().trim())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Bạn không thể tự mời chính mình vào dự án");
         }
@@ -163,12 +173,16 @@ public class InvitationServiceImpl implements IInvitationService {
 
     private void dispatchInvitationNotifications(Project project, Invitation invitation,
                                                  Optional<User> recipientOpt, User inviter, int expiryDays) {
+        String roleLabel = invitation.getRole() != null
+                ? invitation.getRole().getVietnameseLabel()
+                : ProjectRole.MEMBER.getVietnameseLabel();
+
         if (recipientOpt.isPresent()) {
             notificationService.notify(
                     NotificationType.INVITE_RECEIVED,
                     List.of(recipientOpt.get()),
                     "Lời mời tham gia dự án: " + project.getName(),
-                    "Bạn được mời tham gia dự án " + project.getName() + " với vai trò " + invitation.getRole().name(),
+                    "Bạn được mời tham gia dự án " + project.getName() + " với vai trò " + roleLabel,
                     "/notifications?tab=invite",
                     String.valueOf(invitation.getId()),
                     inviter
@@ -186,7 +200,7 @@ public class InvitationServiceImpl implements IInvitationService {
                 Map.of(
                         "recipientEmail", invitation.getEmail(),
                         "projectName", project.getName(),
-                        "role", invitation.getRole().name(),
+                        "role", roleLabel,
                         "inviterName", inviter != null ? inviter.getFullName() : "Quản trị viên",
                         "acceptUrl", acceptUrl,
                         "expiryDays", expiryDays
@@ -281,6 +295,8 @@ public class InvitationServiceImpl implements IInvitationService {
 
         invitation.setStatus(InvitationStatus.ACCEPTED);
         invitationRepository.save(invitation);
+        notificationService.markAsReadByTypeAndData(
+                user.getId(), NotificationType.INVITE_RECEIVED, String.valueOf(invitation.getId()));
 
         if (invitation.getInvitedBy() != null) {
             notificationService.notify(
@@ -315,6 +331,8 @@ public class InvitationServiceImpl implements IInvitationService {
 
         invitation.setStatus(InvitationStatus.DECLINED);
         invitationRepository.save(invitation);
+        notificationService.markAsReadByTypeAndData(
+                user.getId(), NotificationType.INVITE_RECEIVED, String.valueOf(invitation.getId()));
 
         if (invitation.getInvitedBy() != null) {
             notificationService.notify(

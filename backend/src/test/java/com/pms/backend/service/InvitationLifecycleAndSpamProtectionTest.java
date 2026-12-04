@@ -86,6 +86,25 @@ public class InvitationLifecycleAndSpamProtectionTest {
     }
 
     @Test
+    @DisplayName("Chặn gửi lời mời khi email chưa tồn tại trong hệ thống (BUG-84)")
+    public void testCreateInvitation_EmailNotFound_ThrowsBusinessException() {
+        InviteMemberRequest req = new InviteMemberRequest();
+        req.setEmail("nonexistent@epms.com");
+        req.setRole(ProjectRole.MEMBER);
+
+        when(projectRepository.findById(120L)).thenReturn(Optional.of(project));
+        when(userRepository.findByEmailIgnoreCase("nonexistent@epms.com")).thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                invitationService.createInvitation(120L, req, pm));
+
+        assertEquals(ErrorCode.USER_NOT_FOUND, ex.getErrorCode());
+        assertEquals("Email này không tồn tại", ex.getMessage());
+        verify(invitationRepository, never()).save(any());
+        verify(mailService, never()).sendMailAsync(anyString(), anyString(), anyString(), anyMap());
+    }
+
+    @Test
     @DisplayName("Chặn mời lại email đang PENDING còn hạn, không gửi mail hay tạo thông báo")
     public void testBlockDuplicatePendingInvitation() {
         InviteMemberRequest req = new InviteMemberRequest();
@@ -100,7 +119,11 @@ public class InvitationLifecycleAndSpamProtectionTest {
         pending.setExpiresAt(LocalDateTime.now().plusDays(6));
 
         when(projectRepository.findById(120L)).thenReturn(Optional.of(project));
-        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.empty());
+        User recipient = new User();
+        recipient.setId(20L);
+        recipient.setEmail("laithithanhxuan.06wq@gmail.com");
+        recipient.setFullName("Thanh Xuân");
+        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.of(recipient));
         when(invitationRepository.findByProjectIdAndEmailIgnoreCaseAndStatus(
                 120L, "laithithanhxuan.06wq@gmail.com", InvitationStatus.PENDING))
                 .thenReturn(Optional.of(pending));
@@ -136,7 +159,11 @@ public class InvitationLifecycleAndSpamProtectionTest {
         req.setRole(ProjectRole.DEVELOPER);
 
         when(projectRepository.findById(120L)).thenReturn(Optional.of(project));
-        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.empty());
+        User recipient = new User();
+        recipient.setId(20L);
+        recipient.setEmail("laithithanhxuan.06wq@gmail.com");
+        recipient.setFullName("Thanh Xuân");
+        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.of(recipient));
         when(invitationRepository.findByProjectIdAndEmailIgnoreCaseAndStatus(
                 120L, "laithithanhxuan.06wq@gmail.com", InvitationStatus.PENDING))
                 .thenReturn(Optional.empty());
@@ -167,7 +194,11 @@ public class InvitationLifecycleAndSpamProtectionTest {
         expiredPending.setExpiresAt(LocalDateTime.now().minusMinutes(5));
 
         when(projectRepository.findById(120L)).thenReturn(Optional.of(project));
-        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.empty());
+        User recipient = new User();
+        recipient.setId(20L);
+        recipient.setEmail("laithithanhxuan.06wq@gmail.com");
+        recipient.setFullName("Thanh Xuân");
+        when(userRepository.findByEmailIgnoreCase("laithithanhxuan.06wq@gmail.com")).thenReturn(Optional.of(recipient));
         when(invitationRepository.findByProjectIdAndEmailIgnoreCaseAndStatus(
                 120L, "laithithanhxuan.06wq@gmail.com", InvitationStatus.PENDING))
                 .thenReturn(Optional.of(expiredPending));

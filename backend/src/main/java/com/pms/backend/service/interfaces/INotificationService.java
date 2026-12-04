@@ -28,4 +28,7 @@ public interface INotificationService {
 
     /** Đánh dấu toàn bộ thông báo của người dùng là đã đọc. */
     void markAllAsRead(Long recipientId);
+
+    /** Đánh dấu đã đọc các thông báo theo loại và dữ liệu đính kèm (ví dụ lời mời dự án). */
+    default void markAsReadByTypeAndData(Long recipientId, NotificationType type, String data) {}
 }

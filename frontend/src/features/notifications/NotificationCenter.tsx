@@ -21,6 +21,7 @@ import {
   buildDeepLinkInviteBanner,
   normalizeInvitationStatus,
   buildInvitationActionFeedback,
+  formatProjectRoleLabel,
   type InviteCardState,
   type DeepLinkInviteBanner,
   type InvitationActionFeedback,
@@ -138,6 +139,7 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
 
       setInvitationsById(map);
       setPendingInvitations(pending);
+      useNotificationStore.getState().setPendingInvitationsCount(pending.length);
 
       if (targetInvitationId) {
         const banner = await resolveDeepLinkBannerForId(
@@ -169,7 +171,10 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
       const targetInv = invitationsById[String(invitationId)];
       const projName = fallbackProjectName || targetInv?.projectName;
       await invitationService.acceptInvitation(invitationId);
-      await markAsRead(notifId);
+      if (notifId && !notifId.startsWith('inv-')) {
+        await markAsRead(notifId);
+      }
+      await useNotificationStore.getState().markInvitationNotificationsAsRead(invitationId);
       setAcceptedInviteNotifIds((prev) => new Set(prev).add(notifId));
 
       const updatedProjects = await useProjectStore.getState().fetchProjects();
@@ -215,7 +220,10 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
     const targetInv = invitationsById[String(invitationId)];
     try {
       await invitationService.declineInvitation(invitationId);
-      await markAsRead(notifId);
+      if (notifId && !notifId.startsWith('inv-')) {
+        await markAsRead(notifId);
+      }
+      await useNotificationStore.getState().markInvitationNotificationsAsRead(invitationId);
       setDeclinedInviteNotifIds((prev) => new Set(prev).add(notifId));
       await loadInvitationsData();
       setStatusFeedback(
@@ -392,7 +400,7 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
                       {inv.projectName || 'Dự án'}
                     </span>
                     <span className="text-[11px] text-[#6B6B70] ml-2">
-                      Vai trò: <strong className="text-amber-800">{inv.role || 'MEMBER'}</strong>
+                      Vai trò: <strong className="text-amber-800">{formatProjectRoleLabel(inv.role)}</strong>
                     </span>
                     {inv.inviterName && (
                       <span className="text-[10px] text-[#9B9B9F] ml-2">
@@ -403,19 +411,19 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      disabled={actionLoadingId === String(inv.id)}
+                      disabled={actionLoadingId === `inv-${inv.id}` || actionLoadingId === String(inv.id)}
                       onClick={() =>
                         handleAcceptInvite(String(inv.id), `inv-${inv.id}`, inv.projectName)
                       }
-                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50 inline-flex items-center gap-1"
+                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1"
                     >
-                      <Check className="w-3 h-3" /> Chấp nhận lời mời
+                      <Check className="w-3 h-3" /> {actionLoadingId === `inv-${inv.id}` ? 'Đang xử lý…' : 'Chấp nhận lời mời'}
                     </button>
                     <button
                       type="button"
-                      disabled={actionLoadingId === String(inv.id)}
+                      disabled={actionLoadingId === `inv-${inv.id}` || actionLoadingId === String(inv.id)}
                       onClick={() => handleDeclineInvite(String(inv.id), `inv-${inv.id}`)}
-                      className="px-2.5 py-1 border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
+                      className="px-2.5 py-1 border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Từ chối
                     </button>
@@ -445,9 +453,9 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
         </div>
 
         {/* Notification list */}
-        <div className="border border-[#E5E5E7] rounded-xl overflow-hidden bg-white shadow-sm">
+        <div className="space-y-2.5">
           {filtered.length === 0 ? (
-            <div className="py-16 text-center">
+            <div className="py-16 text-center border border-[#E5E5E7] rounded-xl bg-white shadow-sm">
               <div className="w-12 h-12 mx-auto mb-3 text-[#E5E5E7]">
                 <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.5">
                   <path
@@ -460,7 +468,7 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
               <p className="text-sm text-[#6B6B70]">Không có thông báo nào</p>
             </div>
           ) : (
-            filtered.map((n, i) => {
+            filtered.map((n) => {
               const cardInviteState = resolveNotificationInviteStatus(
                 n,
                 invitationsById,
@@ -474,7 +482,7 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
               return (
                 <div
                   key={n.id}
-                  className={i !== filtered.length - 1 ? 'border-b border-[#E5E5E7]' : ''}
+                  className="border border-[#E5E5E7] rounded-xl overflow-hidden bg-white shadow-xs"
                 >
                   <NotificationItem
                     notification={n}

@@ -97,7 +97,7 @@ function buildBannerFromResolvedInvitation(
   const projectLabel = invitation.projectName ? `"${invitation.projectName}"` : 'này';
   const inviterLabel = invitation.inviterName ? ` (${invitation.inviterName})` : '';
 
-  if (invitation.projectStatus === 'CLOSED' && (status === 'CANCELLED' || status === 'PENDING')) {
+  if (invitation.projectStatus === 'CLOSED' && status === 'CANCELLED') {
     return {
       tone: 'warning',
       title: `Dự án ${projectLabel} đã đóng`,
@@ -213,4 +213,44 @@ export function buildInvitationActionFeedback(params: {
     message: errorMessage || 'Không thể xử lý lời mời. Vui lòng thử lại.',
     canNavigateToProject: false,
   };
+}
+
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function isValidEmail(email: string): boolean {
+  return EMAIL_FORMAT_REGEX.test(String(email || '').trim());
+}
+
+const PROJECT_ROLE_LABELS: Record<string, string> = {
+  PM: 'Quản lý dự án (PM)',
+  DEVELOPER: 'Lập trình viên (Developer)',
+  QA: 'Kiểm thử viên (QA)',
+  MEMBER: 'Thành viên',
+  VIEWER: 'Người xem',
+  ADMIN: 'Quản trị viên',
+};
+
+export function formatProjectRoleLabel(role?: string): string {
+  const key = String(role || 'MEMBER').trim().toUpperCase();
+  return PROJECT_ROLE_LABELS[key] || role || 'Thành viên';
+}
+
+export function localizeNotificationDescription(description?: string): string {
+  if (!description) return '';
+  return description.replace(
+    /\bvới vai trò\s+(PM|DEVELOPER|QA|MEMBER|VIEWER|ADMIN)\b/gi,
+    (_, code: string) => `với vai trò ${formatProjectRoleLabel(code)}`,
+  );
+}
+
+export function findMatchingInviteNotificationIds(
+  notifications: Notification[],
+  invitationId: string,
+): string[] {
+  const targetId = String(invitationId || '').trim();
+  if (!targetId) return [];
+  return notifications
+    .filter((n) => isInviteeNotification(n) && String(n.sourceId || (n as any).data || '').trim() === targetId)
+    .map((n) => n.id)
+    .filter(Boolean);
 }

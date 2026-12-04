@@ -37,6 +37,14 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     void markAllAsReadForUser(@Param("recipientId") Long recipientId);
 
     @Modifying
+    @Query("UPDATE Notification n SET n.isRead = true WHERE n.recipient.id = :recipientId AND n.type = :type AND n.data = :data AND n.isRead = false")
+    int markAsReadByRecipientAndTypeAndData(
+            @Param("recipientId") Long recipientId,
+            @Param("type") NotificationType type,
+            @Param("data") String data
+    );
+
+    @Modifying
     @Query("DELETE FROM Notification n WHERE n.createdAt < :threshold")
     int deleteOlderThan(@Param("threshold") LocalDateTime threshold);
 }

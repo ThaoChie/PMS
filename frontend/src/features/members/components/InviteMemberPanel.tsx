@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Mail, Loader2 } from 'lucide-react';
+import { X, Mail, Loader2, AlertCircle } from 'lucide-react';
 import type { Role } from '../../../types';
+import { isValidEmail } from '../../../utils/invitationStatus';
 
 const ROLE_OPTIONS: Role[] = ['pm', 'developer', 'qa', 'member'];
 const ROLE_LABELS: Record<Role, string> = {
@@ -25,13 +26,21 @@ export default function InviteMemberPanel({
 }: InviteMemberPanelProps) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<Role>('member');
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting || !inviteEmail.trim()) return;
-    const ok = await onInvite(inviteEmail.trim(), inviteRole);
+    const trimmed = inviteEmail.trim();
+    if (submitting || !trimmed) return;
+    if (!isValidEmail(trimmed)) {
+      setEmailError('Địa chỉ email không đúng định dạng (ví dụ: ten@congty.com)');
+      return;
+    }
+    setEmailError(null);
+    const ok = await onInvite(trimmed, inviteRole);
     if (ok) {
       setInviteEmail('');
+      setEmailError(null);
     }
   }
 
@@ -49,7 +58,7 @@ export default function InviteMemberPanel({
           <X className="w-4 h-4" />
         </button>
       </div>
-      <form onSubmit={handleSubmit} className="flex items-end gap-3">
+      <form onSubmit={handleSubmit} noValidate className="flex items-end gap-3">
         <div className="flex-1">
           <label
             htmlFor="invite-member-email"
@@ -61,12 +70,23 @@ export default function InviteMemberPanel({
             id="invite-member-email"
             type="email"
             value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
+            onChange={(e) => {
+              setInviteEmail(e.target.value);
+              if (emailError) setEmailError(null);
+            }}
             placeholder="dongnghiep@company.com"
             disabled={submitting}
-            className="w-full px-3 py-2.5 border border-[#E5E5E7] rounded-lg text-sm text-[#1A1A1A] placeholder:text-[#9B9B9F] focus:outline-none focus:border-[#1A1A1A] bg-white disabled:opacity-60 transition-colors"
+            className={`w-full px-3 py-2.5 border rounded-lg text-sm text-[#1A1A1A] placeholder:text-[#9B9B9F] focus:outline-none bg-white disabled:opacity-60 transition-colors ${
+              emailError ? 'border-[#E53E3E] focus:border-[#E53E3E]' : 'border-[#E5E5E7] focus:border-[#1A1A1A]'
+            }`}
             required
           />
+          {emailError && (
+            <p className="mt-1 text-xs text-[#E53E3E] flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{emailError}</span>
+            </p>
+          )}
         </div>
         <div>
           <label

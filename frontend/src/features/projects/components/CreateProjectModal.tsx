@@ -3,6 +3,7 @@ import { X, Plus, CheckCircle2, AlertCircle, Sparkles, Check } from 'lucide-reac
 import { projectService } from '../../../services/projectService';
 import { useProjectStore, mapProjectResponseToProject } from '../../../store/projectStore';
 import { PROJECT_COLORS, PROJECT_ICONS } from '../constants/projectBranding';
+import { isValidEmail } from '../../../utils/invitationStatus';
 
 interface CreateProjectModalProps {
   onClose: () => void;
@@ -135,7 +136,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
         new Set(memberEmails.map((e) => e.trim().toLowerCase()).filter(Boolean))
       );
       for (const em of validEmails) {
-        if (!em.includes('@') || !em.includes('.')) {
+        if (!isValidEmail(em)) {
           setError(`Email '${em}' không đúng định dạng.`);
           setSaving(false);
           return;
@@ -237,7 +238,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
                     {status === 'SUCCESS'
                       ? 'Đã gửi lời mời'
                       : status === 'USER_NOT_FOUND'
-                      ? 'Chưa có tài khoản'
+                      ? 'Email này không tồn tại'
                       : status === 'MEMBER_ALREADY_EXISTS'
                       ? 'Đã là thành viên'
                       : status === 'CONFLICT' || status === 'INVITATION_ALREADY_PENDING'
@@ -260,7 +261,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="px-6 py-5 space-y-4">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs font-medium flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -390,7 +391,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
                 Mời thành viên ban đầu <span className="text-[10px] text-[#9B9B9F] font-normal">(tùy chọn)</span>
               </label>
               <p className="text-[11px] text-[#6B6B70] mb-2 leading-relaxed">
-                Hệ thống sẽ gửi email lời mời kèm liên kết tham gia. Người chưa có tài khoản có thể bấm vào liên kết để đăng ký và tự động vào dự án.
+                Hệ thống sẽ gửi email lời mời tham gia dự án tới các địa chỉ email đã đăng ký tài khoản trên hệ thống.
               </p>
               <div className="space-y-2">
                 {memberEmails.map((email, i) => (

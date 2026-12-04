@@ -22,7 +22,7 @@ public class AuditServiceImpl implements IAuditService {
         this.auditLogRepository = auditLogRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void log(String action, String entityType, Long entityId, Long projectId, String beforeState, String afterState) {
         try {
             AuditLog auditLog = new AuditLog();

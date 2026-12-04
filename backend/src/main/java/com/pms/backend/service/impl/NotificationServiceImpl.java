@@ -82,6 +82,15 @@ public class NotificationServiceImpl implements INotificationService {
 
     @Override
     @Transactional
+    public void markAsReadByTypeAndData(Long recipientId, NotificationType type, String data) {
+        if (recipientId == null || type == null || data == null || data.isBlank()) {
+            return;
+        }
+        notificationRepository.markAsReadByRecipientAndTypeAndData(recipientId, type, data);
+    }
+
+    @Override
+    @Transactional
     public void notify(NotificationType type, List<User> recipients, String title, String message, String link, String data, User sender) {
         if (recipients == null || recipients.isEmpty()) {
             return;

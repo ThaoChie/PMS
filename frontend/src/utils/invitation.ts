@@ -60,6 +60,9 @@ export function resolveInviteErrorMessage(err: any): string {
   const status: number | undefined = err?.response?.status;
   const serverMessage: string | undefined = err?.response?.data?.message || err?.message;
 
+  if (code === 'USER_NOT_FOUND') {
+    return serverMessage || 'Email này không tồn tại';
+  }
   if (code === 'MEMBER_ALREADY_EXISTS') {
     return 'Người dùng này đã là thành viên của dự án.';
   }

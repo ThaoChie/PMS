@@ -3,6 +3,7 @@ import { AtSign, User, CheckCircle2, AlertCircle, FolderKanban, Ban, Clock, XCir
 import type { NotificationItem as NotificationModel, NotificationType } from '../../types';
 import { formatRelativeTime } from '../../utils/date';
 import type { InviteCardState } from '../../utils/invitationStatus';
+import { localizeNotificationDescription } from '../../utils/invitationStatus';
 
 export function NotifIcon({ type }: { type: NotificationType }) {
   const cls = 'w-3.5 h-3.5 text-[#6B6B70]';
@@ -92,7 +93,7 @@ export const NotificationItem: React.FC<NotificationItemProps> = ({
           </span>
         </div>
         <p className={`text-xs text-[#6B6B70] mt-0.5 line-clamp-2 ${compact ? 'text-[11px]' : ''}`}>
-          {n.description}
+          {localizeNotificationDescription(n.description)}
         </p>
 
         {n.type === 'invite' && effectiveState !== 'NONE' && (

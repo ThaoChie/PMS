@@ -1,16 +1,22 @@
 import { create } from 'zustand';
 import type { Notification } from '../types';
 import { notificationService } from '../services/notificationService';
+import { invitationService } from '../services/invitationService';
 import { getAuthToken } from '../api/axiosClient';
+import { findMatchingInviteNotificationIds } from '../utils/invitationStatus';
 
 interface NotificationState {
   notifications: Notification[];
   unreadCount: number;
+  pendingInvitationsCount: number;
   isLoading: boolean;
 
   fetchNotifications: (group?: string, unread?: boolean) => Promise<void>;
   fetchUnreadCount: () => Promise<void>;
+  fetchPendingInvitationsCount: () => Promise<void>;
+  setPendingInvitationsCount: (count: number) => void;
   markAsRead: (id: string) => Promise<void>;
+  markInvitationNotificationsAsRead: (invitationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   addNotification: (notification: Notification) => void;
 }
@@ -33,6 +39,7 @@ export function normalizeNotification(raw: any): Notification {
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   notifications: [],
   unreadCount: 0,
+  pendingInvitationsCount: 0,
   isLoading: false,
 
   fetchNotifications: async (group?: string, unread?: boolean) => {
@@ -68,6 +75,35 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     } catch {
       // silent catch for polling
     }
+  },
+
+  fetchPendingInvitationsCount: async () => {
+    if (!getAuthToken()) {
+      set({ pendingInvitationsCount: 0 });
+      return;
+    }
+    try {
+      const res = await invitationService.getMyInvitations();
+      const list = Array.isArray(res?.data) ? res.data : [];
+      const pendingCount = list.filter(
+        (inv: any) => String(inv?.status || 'PENDING').toUpperCase() === 'PENDING',
+      ).length;
+      set({ pendingInvitationsCount: pendingCount });
+    } catch {
+      // silent catch for polling
+    }
+  },
+
+  setPendingInvitationsCount: (count: number) => {
+    set({ pendingInvitationsCount: Math.max(0, count) });
+  },
+
+  markInvitationNotificationsAsRead: async (invitationId: string) => {
+    const matchingIds = findMatchingInviteNotificationIds(get().notifications, invitationId);
+    for (const id of matchingIds) {
+      await get().markAsRead(id);
+    }
+    await get().fetchUnreadCount();
   },
 
   markAsRead: async (id: string) => {
