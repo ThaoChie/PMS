@@ -13,6 +13,17 @@ export function computeWorkflowPermissions(
   globalRole: string = '',
   myProjectRole: string = '',
 ): WorkflowPermissionResult {
+  // Khi dự án chưa tải xong (ví dụ vừa F5 trên mạng chậm), luôn khóa chế độ chỉ-xem
+  // để tránh nháy nút "Lưu thay đổi" do myProjectRole mặc định của store là 'pm'.
+  if (!currentProject) {
+    return {
+      isReadOnly: true,
+      isProjectClosed: false,
+      isPmOrAdmin: false,
+      effectiveRole: '',
+    };
+  }
+
   const isProjectClosed = Boolean(
     currentProject?.status === 'Closed' || (currentProject as any)?.status === 'CLOSED'
   );

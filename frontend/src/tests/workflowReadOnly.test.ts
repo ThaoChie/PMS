@@ -119,6 +119,14 @@ describe('Workflow Settings Read-Only Permissions', () => {
       expect(res.isPmOrAdmin).toBe(false);
       expect(res.isReadOnly).toBe(true);
     });
+
+    it('Khi currentProject chưa tải xong (null lúc F5) -> bắt buộc isReadOnly = true dù myProjectRole mặc định là pm', () => {
+      const res = computeWorkflowPermissions(null, devUser, 'member', 'pm');
+      expect(res.isProjectClosed).toBe(false);
+      expect(res.isPmOrAdmin).toBe(false);
+      expect(res.isReadOnly).toBe(true);
+      expect(res.effectiveRole).toBe('');
+    });
   });
 
   describe('Trường hợp hợp lệ: PM / Admin truy cập dự án đang hoạt động (Active)', () => {
