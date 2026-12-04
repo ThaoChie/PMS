@@ -35,6 +35,9 @@ public class IssueSearchRequest {
     private LocalDate fromDate;
     private LocalDate toDate;
 
+    private LocalDate updatedFromDate;
+    private LocalDate updatedToDate;
+
     private String quick;
 
     public IssueSearchRequest() {}
@@ -116,6 +119,12 @@ public class IssueSearchRequest {
 
     public LocalDate getToDate() { return toDate; }
     public void setToDate(LocalDate toDate) { this.toDate = toDate; }
+
+    public LocalDate getUpdatedFromDate() { return updatedFromDate; }
+    public void setUpdatedFromDate(LocalDate updatedFromDate) { this.updatedFromDate = updatedFromDate; }
+
+    public LocalDate getUpdatedToDate() { return updatedToDate; }
+    public void setUpdatedToDate(LocalDate updatedToDate) { this.updatedToDate = updatedToDate; }
 
     public String getQuick() { return quick; }
     public void setQuick(String quick) { this.quick = quick; }

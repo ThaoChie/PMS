@@ -8,6 +8,8 @@ export interface SubTask {
   id: string;
   key: string;
   summary: string;
+  type?: IssueType;
+  priority?: Priority;
   status: IssueStatus;
   statusCategory?: string;
   assignee?: User;

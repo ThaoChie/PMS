@@ -47,3 +47,20 @@ export function navigateToIssuesQuickFilter(
   }
   return path;
 }
+
+/**
+ * Chỉ đặt lại bộ lọc khi người dùng thật sự chuyển từ một dự án đang chọn sang dự án khác
+ * (không đặt lại khi dự án mới được giải quyết từ `undefined` lúc tải trang có query `filterId` / `quick`).
+ */
+export function shouldResetFiltersOnProjectSwitch(
+  prevProjectId?: string | number | null,
+  nextProjectId?: string | number | null,
+): boolean {
+  if (prevProjectId === undefined || prevProjectId === null || prevProjectId === '') {
+    return false;
+  }
+  if (nextProjectId === undefined || nextProjectId === null || nextProjectId === '') {
+    return false;
+  }
+  return String(prevProjectId) !== String(nextProjectId);
+}

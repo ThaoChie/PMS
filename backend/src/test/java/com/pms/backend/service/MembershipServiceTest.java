@@ -1,14 +1,18 @@
 package com.pms.backend.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pms.backend.service.impl.*;
 import com.pms.backend.service.interfaces.*;
 
+import com.pms.backend.dao.FilterSubscriptionRepository;
 import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.dao.ProjectRepository;
+import com.pms.backend.dao.SavedFilterRepository;
 import com.pms.backend.enu.ProjectRole;
 import com.pms.backend.exception.BusinessException;
 import com.pms.backend.model.Project;
 import com.pms.backend.model.ProjectMember;
+import com.pms.backend.model.SavedFilter;
 import com.pms.backend.model.User;
 import com.pms.backend.security.ProjectSecurity;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,5 +98,52 @@ public class MembershipServiceTest {
         });
 
         verify(memberRepository, never()).save(any());
+    }
+
+    @Test
+    public void testRemoveMember_RevokesSharedFiltersAndSubscriptionsForProject() {
+        SavedFilterRepository savedFilterRepository = mock(SavedFilterRepository.class);
+        FilterSubscriptionRepository subscriptionRepository = mock(FilterSubscriptionRepository.class);
+        MembershipServiceImpl svc = new MembershipServiceImpl(
+                memberRepository,
+                projectRepository,
+                auditService,
+                projectSecurity,
+                savedFilterRepository,
+                subscriptionRepository,
+                new ObjectMapper()
+        );
+
+        User devUser = new User();
+        devUser.setId(20L);
+        ProjectMember devMember = new ProjectMember();
+        devMember.setId(200L);
+        devMember.setProject(project);
+        devMember.setUser(devUser);
+        devMember.setRole(ProjectRole.DEVELOPER);
+
+        SavedFilter projectFilter = new SavedFilter("task & todo", "{\"projectIds\":[1]}", pmUser);
+        projectFilter.setId(50L);
+        projectFilter.setIsShared(true);
+        projectFilter.getSharedUsers().add(devUser);
+
+        SavedFilter otherProjectFilter = new SavedFilter("other", "{\"projectIds\":[2]}", pmUser);
+        otherProjectFilter.setId(51L);
+        otherProjectFilter.setIsShared(true);
+        otherProjectFilter.getSharedUsers().add(devUser);
+
+        when(memberRepository.findByProjectIdAndUserId(1L, 20L)).thenReturn(Optional.of(devMember));
+        when(savedFilterRepository.findAccessibleFilters(20L))
+                .thenReturn(java.util.List.of(projectFilter, otherProjectFilter));
+
+        svc.removeMember(1L, 20L);
+
+        verify(memberRepository).delete(devMember);
+        verify(savedFilterRepository).save(projectFilter);
+        verify(savedFilterRepository, never()).save(otherProjectFilter);
+        org.junit.jupiter.api.Assertions.assertFalse(projectFilter.getSharedUsers().contains(devUser));
+        org.junit.jupiter.api.Assertions.assertFalse(projectFilter.getIsShared());
+        verify(subscriptionRepository).deleteByFilterIdAndUserId(50L, 20L);
+        verify(subscriptionRepository, never()).deleteByFilterIdAndUserId(51L, 20L);
     }
 }

@@ -25,6 +25,10 @@ export interface IssueSearchCriteria {
   fromDate?: string;
   /** Ngày tạo đến (yyyy-MM-dd) */
   toDate?: string;
+  /** Ngày cập nhật từ (yyyy-MM-dd) */
+  updatedFromDate?: string;
+  /** Ngày cập nhật đến (yyyy-MM-dd) */
+  updatedToDate?: string;
   quick?: QuickFilter;
 }
 
@@ -62,5 +66,13 @@ export const searchService = {
       { keyword },
       { params: { page: 0, size: 10 } },
     );
+  },
+
+  async getAvailableLabels(projectIds?: Array<string | number>): Promise<string[]> {
+    const cleanIds = (projectIds || []).map((id) => String(id).trim()).filter(Boolean);
+    const res = await axiosClient.get<any, ApiResponse<string[]>>('/issues/labels', {
+      params: cleanIds.length > 0 ? { projectIds: cleanIds.join(',') } : undefined,
+    });
+    return Array.isArray(res?.data) ? res.data : [];
   },
 };

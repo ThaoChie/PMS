@@ -185,8 +185,36 @@ public class ReportServiceTest {
     }
 
     @Test
-    public void testGetProductivityReport_WithFilter_AsMember_Throws403() {
+    public void testGetProductivityReport_WithFilter_AsNonPmMember_ReturnsProjectSummaryAndStripsMemberFilters() {
         when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        when(projectSecurity.isMember(1L)).thenReturn(true);
+
+        ProductivityFilterRequest filter = new ProductivityFilterRequest();
+        filter.setMemberIds(List.of(10L));
+        filter.setRoles(List.of("DEVELOPER"));
+
+        ProductivityReportResponse mockResp = new ProductivityReportResponse();
+        mockResp.setProjectId(1L);
+        mockResp.setScope("PROJECT_SUMMARY");
+        mockResp.setTotalAssigned(12);
+        mockResp.setMembers(Collections.emptyList());
+
+        when(productivityReportHibernateDao.generateProductivityReport(1L, filter, false)).thenReturn(mockResp);
+
+        ProductivityReportResponse result = reportService.getProductivityReport(1L, filter);
+
+        assertEquals("PROJECT_SUMMARY", result.getScope());
+        assertEquals(12, result.getTotalAssigned());
+        assertTrue(result.getMembers().isEmpty());
+        assertTrue(filter.getMemberIds().isEmpty());
+        assertTrue(filter.getRoles().isEmpty());
+        verify(productivityReportHibernateDao).generateProductivityReport(1L, filter, false);
+    }
+
+    @Test
+    public void testGetProductivityReport_WithFilter_AsNonMember_Throws403() {
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        when(projectSecurity.isMember(1L)).thenReturn(false);
         ProductivityFilterRequest filter = new ProductivityFilterRequest();
 
         ForbiddenException ex = assertThrows(ForbiddenException.class, () -> {

@@ -69,6 +69,17 @@ class DigestScheduleHelperTest {
         );
         assertEquals(DayOfWeek.MONDAY, nextWeekly.getDayOfWeek());
         assertEquals(LocalDateTime.of(2026, 12, 14, 8, 0), nextWeekly);
+
+        LocalDateTime daily1000 = LocalDateTime.of(2026, 12, 3, 10, 0);
+        LocalDateTime delayedDaily1100 = LocalDateTime.of(2026, 12, 3, 11, 0);
+        LocalDateTime nextDaily = DigestScheduleHelper.calculateNextCycleRun(
+                "DAILY",
+                10,
+                daily1000,
+                delayedDaily1100,
+                vnZone
+        );
+        assertEquals(LocalDateTime.of(2026, 12, 4, 10, 0), nextDaily);
     }
 
     @Test

@@ -461,7 +461,7 @@ export default function WorkflowSettings() {
                 isProjectClosed
                   ? 'Dự án đã đóng (CLOSED), không thể lưu thay đổi'
                   : !isPmOrAdmin
-                  ? 'Bạn không có quyền PM/Admin để chỉnh sửa quy trình'
+                  ? 'Bạn không có quyền Quản lý dự án (PM) để chỉnh sửa quy trình'
                   : undefined
               }
               className={`flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold rounded-lg transition-colors shadow-xs ${
@@ -496,7 +496,7 @@ export default function WorkflowSettings() {
             <div>
               <div className="font-semibold text-blue-900">Chế độ chỉ xem (Không có quyền cấu hình)</div>
               <p className="text-[11px] text-blue-800 mt-0.5">
-                Bạn đang xem quy trình với vai trò {effectiveRole ? effectiveRole.toUpperCase() : 'THÀNH VIÊN'}. Chỉ Quản lý dự án (PM) và Quản trị viên (Admin) mới có quyền chỉnh sửa cấu hình quy trình làm việc của dự án này.
+                Bạn đang xem quy trình với vai trò {effectiveRole ? effectiveRole.toUpperCase() : 'THÀNH VIÊN'}. Chỉ Quản lý dự án (PM) mới có quyền chỉnh sửa cấu hình quy trình làm việc của dự án này.
               </p>
             </div>
           </div>

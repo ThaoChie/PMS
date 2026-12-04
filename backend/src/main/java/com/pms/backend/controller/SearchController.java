@@ -92,6 +92,14 @@ public class SearchController {
 
         User user = getCurrentUser();
         List<Long> accessibleProjectIds = getAccessibleProjectIds(user);
+        if (request.getProjectIds() != null && !request.getProjectIds().isEmpty()) {
+            boolean hasRequestedAccess = request.getProjectIds().stream().anyMatch(accessibleProjectIds::contains);
+            if (!hasRequestedAccess) {
+                throw new com.pms.backend.exception.BusinessException(
+                        com.pms.backend.enu.ErrorCode.FORBIDDEN,
+                        "Bạn không có quyền truy cập dự án này để xuất dữ liệu");
+            }
+        }
         List<Long> recentIds = getRecentlyViewedIssueIds(user);
 
         byte[] data = exportService.exportIssues(request, format, accessibleProjectIds, user.getId(), recentIds);
@@ -107,12 +115,27 @@ public class SearchController {
                 .body(data);
     }
 
+    @GetMapping({"/api/issues/labels", "/issues/labels"})
+    public ApiResponse<List<String>> getAvailableLabels(
+            @RequestParam(required = false) List<Long> projectIds
+    ) {
+        User user = getCurrentUser();
+        List<Long> accessibleProjectIds = getAccessibleProjectIds(user);
+        return ApiResponse.success(issueSearchDao.findAvailableLabels(projectIds, accessibleProjectIds));
+    }
+
     private void validateDateRange(IssueSearchRequest request) {
         if (request.getFromDate() != null && request.getToDate() != null
                 && request.getFromDate().isAfter(request.getToDate())) {
             throw new com.pms.backend.exception.BusinessException(
                     com.pms.backend.enu.ErrorCode.VALIDATION_ERROR,
                     "Ngày bắt đầu không được lớn hơn ngày kết thúc");
+        }
+        if (request.getUpdatedFromDate() != null && request.getUpdatedToDate() != null
+                && request.getUpdatedFromDate().isAfter(request.getUpdatedToDate())) {
+            throw new com.pms.backend.exception.BusinessException(
+                    com.pms.backend.enu.ErrorCode.VALIDATION_ERROR,
+                    "Ngày cập nhật bắt đầu không được lớn hơn ngày cập nhật kết thúc");
         }
     }
 

@@ -96,12 +96,25 @@ export const ISSUE_PRIORITY_OPTIONS: ReadonlyArray<{
   { value: 'LOWEST', label: 'Rất thấp (Lowest)' },
 ];
 
+/** Bộ lọc nhanh mặc định theo đặc tả UC011 trên màn hình Danh sách công việc */
+export const ISSUE_LIST_QUICK_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'MY_OPEN', label: 'Việc đang mở của tôi' },
+  { id: 'REPORTED_BY_ME', label: 'Tôi đã báo cáo' },
+  { id: 'OPEN', label: 'Đang mở' },
+  { id: 'DONE', label: 'Đã hoàn thành' },
+  { id: 'RECENTLY_VIEWED', label: 'Đã xem gần đây' },
+  { id: 'RECENTLY_CREATED', label: 'Mới tạo' },
+  { id: 'RECENTLY_UPDATED', label: 'Mới cập nhật' },
+];
+
 /** Bộ lọc nhanh — giá trị khớp `quick` mà IssueSearchDao của backend hiểu được */
 export const QUICK_FILTER_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'MY_OPEN', label: 'Việc của tôi đang mở' },
   { id: 'REPORTED_BY_ME', label: 'Tôi đã báo cáo' },
   { id: 'OPEN', label: 'Chưa hoàn thành' },
   { id: 'DONE', label: 'Đã hoàn thành' },
+  { id: 'RECENTLY_VIEWED', label: 'Đã xem gần đây' },
+  { id: 'RECENTLY_CREATED', label: 'Mới tạo' },
   { id: 'CRITICAL', label: 'Khẩn cấp nhất' },
   { id: 'RECENTLY_UPDATED', label: 'Vừa cập nhật' },
 ];
@@ -164,4 +177,117 @@ export function getPriorityDisplay(priority?: string | null): PriorityDisplay {
     badgeClass:
       PRIORITY_COLOR_MAP[normalized] || 'text-[#52525B] bg-[#F4F4F5] border-[#D4D4D8]',
   };
+}
+
+export interface IssueTypeDisplay {
+  value: string;
+  label: string;
+  title: string;
+  badgeClass: string;
+}
+
+const ISSUE_TYPE_DISPLAY_MAP: Record<string, IssueTypeDisplay> = {
+  BUG: {
+    value: 'BUG',
+    label: 'Bug',
+    title: 'Bug (Lỗi)',
+    badgeClass: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/30',
+  },
+  STORY: {
+    value: 'STORY',
+    label: 'Story',
+    title: 'Story (Yêu cầu tính năng)',
+    badgeClass: 'text-[#059669] bg-[#ECFDF5] border-[#10B981]/30',
+  },
+  TASK: {
+    value: 'TASK',
+    label: 'Task',
+    title: 'Task (Tác vụ)',
+    badgeClass: 'text-[#2563EB] bg-[#EFF6FF] border-[#3B82F6]/30',
+  },
+  EPIC: {
+    value: 'EPIC',
+    label: 'Epic',
+    title: 'Epic (Tính năng lớn)',
+    badgeClass: 'text-[#7C3AED] bg-[#F5F3FF] border-[#8B5CF6]/30',
+  },
+  SUB_TASK: {
+    value: 'SUB_TASK',
+    label: 'Sub-task',
+    title: 'Sub-task (Tác vụ con)',
+    badgeClass: 'text-[#6B7280] bg-[#F3F4F6] border-[#D1D5DB]',
+  },
+  'SUB-TASK': {
+    value: 'SUB_TASK',
+    label: 'Sub-task',
+    title: 'Sub-task (Tác vụ con)',
+    badgeClass: 'text-[#6B7280] bg-[#F3F4F6] border-[#D1D5DB]',
+  },
+};
+
+/**
+ * Chuẩn hóa loại công việc thành nhãn và màu sắc đồng bộ giữa Kanban, Danh sách và Bộ lọc.
+ */
+export function getIssueTypeDisplay(type?: string | null): IssueTypeDisplay {
+  const normalized = String(type || '').trim().toUpperCase();
+  if (ISSUE_TYPE_DISPLAY_MAP[normalized]) {
+    return ISSUE_TYPE_DISPLAY_MAP[normalized];
+  }
+  const fallback = String(type || 'Task').trim() || 'Task';
+  return {
+    value: normalized || 'TASK',
+    label: fallback,
+    title: fallback,
+    badgeClass: 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]',
+  };
+}
+
+export function buildStatusCategoryMap(
+  statuses?: ReadonlyArray<{ name?: string; category?: string }>,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  (statuses || []).forEach((s) => {
+    if (s?.name && s?.category) {
+      map.set(s.name.trim().toUpperCase(), String(s.category).trim().toUpperCase());
+    }
+  });
+  return map;
+}
+
+/**
+ * Trả về lớp màu badge trạng thái theo nhóm (TODO / IN_PROGRESS / DONE),
+ * đảm bảo Closed và các trạng thái hoàn thành tùy chỉnh hiển thị đúng màu xanh hoàn thành.
+ */
+export function getStatusCategoryBadgeClass(
+  statusName?: string | null,
+  statusCategory?: string | null,
+  statusCategoryByName?: ReadonlyMap<string, string>,
+): string {
+  const normalizedName = String(statusName || '').trim().toUpperCase();
+  const resolvedCategory = String(
+    statusCategory || statusCategoryByName?.get(normalizedName) || '',
+  )
+    .trim()
+    .toUpperCase();
+
+  if (
+    resolvedCategory === 'DONE' ||
+    normalizedName === 'DONE' ||
+    normalizedName === 'HOÀN THÀNH'
+  ) {
+    return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+  }
+
+  if (
+    resolvedCategory === 'IN_PROGRESS' ||
+    normalizedName === 'IN PROGRESS' ||
+    normalizedName === 'IN_PROGRESS' ||
+    normalizedName === 'PENDING APPROVAL' ||
+    normalizedName === 'ĐANG THỰC HIỆN' ||
+    normalizedName === 'CHỜ PHÊ DUYỆT'
+  ) {
+    return 'text-blue-700 bg-blue-50 border-blue-200';
+  }
+
+  return 'text-gray-700 bg-gray-100 border-gray-300';
 }

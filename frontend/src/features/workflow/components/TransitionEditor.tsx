@@ -86,7 +86,7 @@ export default function TransitionEditor({
           <div>
             <p className="text-xs font-medium text-[#1A1A1A]">Đánh dấu là bước cần phê duyệt</p>
             <p className="text-[10px] text-[#9B9B9F] mt-0.5">
-              Chỉ Quản lý dự án (PM) và Admin mới có thể thực hiện bước chuyển này
+              Chỉ Quản lý dự án (PM) mới có thể thực hiện bước chuyển này
             </p>
           </div>
         </div>
@@ -115,7 +115,7 @@ export default function TransitionEditor({
           <div className="flex items-start gap-2 bg-[#FDECEC] rounded-lg p-2.5">
             <AlertCircle className="w-3.5 h-3.5 text-[#E53E3E] shrink-0 mt-0.5" />
             <p className="text-[10px] text-[#E53E3E]">
-              Bước chuyển này cần sự phê duyệt của PM hoặc Admin. Thành viên dự án không thể trực tiếp hoàn tất.
+              Bước chuyển này cần sự phê duyệt của Quản lý dự án (PM). Thành viên dự án không thể trực tiếp hoàn tất.
             </p>
           </div>
         )}

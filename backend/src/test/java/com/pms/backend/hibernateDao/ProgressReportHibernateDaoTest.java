@@ -119,8 +119,9 @@ public class ProgressReportHibernateDaoTest {
 
         ProgressPointDto yesterdayPoint = response.getSeries().get(0);
         ProgressPointDto todayPoint = response.getSeries().get(1);
-        assertEquals(2, yesterdayPoint.getRemaining());
+        assertEquals(1, yesterdayPoint.getRemaining());
         assertEquals(1, todayPoint.getRemaining());
+        assertEquals(1, yesterdayPoint.getIdeal());
     }
 
     @Test

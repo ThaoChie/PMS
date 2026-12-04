@@ -35,7 +35,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
 
         LocalDateTime endOfTo = to.atTime(LocalTime.MAX);
 
-        // Query issues in project created on or before endOfTo, and not deleted before from
+        // Query active (non-deleted) issues in project created on or before endOfTo
         CriteriaBuilder cb = em().getCriteriaBuilder();
         CriteriaQuery<Issue> issueQuery = cb.createQuery(Issue.class);
         Root<Issue> issueRoot = issueQuery.from(Issue.class);
@@ -44,10 +44,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
         List<Predicate> issuePreds = new ArrayList<>();
         issuePreds.add(cb.equal(issueRoot.get("project").get("id"), projectId));
         issuePreds.add(cb.lessThanOrEqualTo(issueRoot.get("createdAt"), endOfTo));
-        issuePreds.add(cb.or(
-                cb.isNull(issueRoot.get("deletedAt")),
-                cb.greaterThan(issueRoot.get("deletedAt"), from.atStartOfDay())
-        ));
+        issuePreds.add(cb.isNull(issueRoot.get("deletedAt")));
         issueQuery.select(issueRoot).where(issuePreds.toArray(new Predicate[0]));
 
         List<Issue> issues = em().createQuery(issueQuery).getResultList();
@@ -85,11 +82,10 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
         long totalDays = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1;
         if (totalDays <= 0) totalDays = 1;
 
-        // Calculate initial scope at start date
-        LocalDateTime endOfFrom = from.atTime(LocalTime.MAX);
+        // Calculate initial scope at start date (active issues only)
         double initialTotalScope = 0;
         for (Issue issue : issues) {
-            if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfFrom)) {
+            if (issue.getDeletedAt() != null) {
                 continue;
             }
             LocalDate createdDate = issue.getCreatedAt() != null ? issue.getCreatedAt().toLocalDate() : from;
@@ -102,9 +98,9 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             }
         }
         if (initialTotalScope == 0) {
-            // fallback to total scope across active issues as of endOfTo
+            // fallback to total scope across active issues
             for (Issue issue : issues) {
-                if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfTo)) {
+                if (issue.getDeletedAt() != null) {
                     continue;
                 }
                 double weight = useHours
@@ -129,13 +125,12 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             double dayRemaining = 0;
 
             for (Issue issue : issues) {
+                if (issue.getDeletedAt() != null) {
+                    continue;
+                }
                 // Must be created on or before this day
                 LocalDate createdDate = issue.getCreatedAt() != null ? issue.getCreatedAt().toLocalDate() : from;
                 if (createdDate.isAfter(cur)) {
-                    continue;
-                }
-                // If deleted on or before this day (up to endOfDay), ignore
-                if (issue.getDeletedAt() != null && !issue.getDeletedAt().isAfter(endOfDay)) {
                     continue;
                 }
 

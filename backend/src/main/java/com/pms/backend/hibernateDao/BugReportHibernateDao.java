@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 
 @Repository
@@ -33,7 +34,7 @@ public class BugReportHibernateDao extends BaseHibernateDao {
             to = tmp;
         }
 
-        List<Issue> bugs = queryBugs(projectId, to);
+        List<Issue> bugs = queryBugs(projectId, from, to);
 
         if (bugs.isEmpty()) {
             return new BugReportResponse(projectId, from, to, 0, 0, 0, 0.0, null, Collections.emptyList(), Collections.emptyMap());
@@ -106,13 +107,18 @@ public class BugReportHibernateDao extends BaseHibernateDao {
      * khớp số liệu tổng hợp). Sắp xếp: chưa khắc phục trước, rồi theo mức ưu tiên giảm dần, mới tạo trước.
      */
     public List<BugReportRowDto> listBugRows(Long projectId, LocalDate from, LocalDate to) {
+        if (from == null) {
+            from = LocalDate.now().minusDays(30);
+        }
         if (to == null) {
             to = LocalDate.now();
         }
-        if (from != null && from.isAfter(to)) {
-            to = from;
+        if (from.isAfter(to)) {
+            LocalDate tmp = from;
+            from = to;
+            to = tmp;
         }
-        List<Issue> bugs = queryBugs(projectId, to);
+        List<Issue> bugs = queryBugs(projectId, from, to);
         if (bugs.isEmpty()) {
             return Collections.emptyList();
         }
@@ -152,9 +158,10 @@ public class BugReportHibernateDao extends BaseHibernateDao {
         return u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getEmail();
     }
 
-    /** Lỗi (type BUG, chưa xóa) của dự án, tạo đến hết ngày {@code to}. */
-    private List<Issue> queryBugs(Long projectId, LocalDate to) {
-        LocalDateTime endOfTo = to.atTime(23, 59, 59);
+    /** Lỗi (type BUG, chưa xóa) của dự án, tạo trong khoảng từ đầu ngày {@code from} đến hết ngày {@code to}. */
+    private List<Issue> queryBugs(Long projectId, LocalDate from, LocalDate to) {
+        LocalDateTime startOfFrom = from != null ? from.atStartOfDay() : null;
+        LocalDateTime endOfTo = to.atTime(LocalTime.MAX);
 
         CriteriaBuilder cb = em().getCriteriaBuilder();
         CriteriaQuery<Issue> bugQuery = cb.createQuery(Issue.class);
@@ -167,6 +174,9 @@ public class BugReportHibernateDao extends BaseHibernateDao {
         preds.add(cb.equal(bugRoot.get("project").get("id"), projectId));
         preds.add(cb.equal(bugRoot.get("type"), IssueType.BUG));
         preds.add(cb.isNull(bugRoot.get("deletedAt")));
+        if (startOfFrom != null) {
+            preds.add(cb.greaterThanOrEqualTo(bugRoot.get("createdAt"), startOfFrom));
+        }
         preds.add(cb.lessThanOrEqualTo(bugRoot.get("createdAt"), endOfTo));
         bugQuery.select(bugRoot).where(preds.toArray(new Predicate[0]));
 

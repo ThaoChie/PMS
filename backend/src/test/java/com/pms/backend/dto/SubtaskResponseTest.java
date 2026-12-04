@@ -1,5 +1,7 @@
 package com.pms.backend.dto;
 
+import com.pms.backend.enu.IssueType;
+import com.pms.backend.enu.Priority;
 import com.pms.backend.enu.StatusCategory;
 import com.pms.backend.model.Issue;
 import com.pms.backend.model.WorkflowStatus;
@@ -11,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class SubtaskResponseTest {
 
     @Test
-    void from_IncludesStatusCategoryForCustomDoneStatusNames() {
+    void from_IncludesStatusCategoryTypeAndPriorityForCustomDoneStatusNames() {
         WorkflowStatus closedStatus = new WorkflowStatus();
         closedStatus.setId(40L);
         closedStatus.setName("Closed");
@@ -21,12 +23,16 @@ class SubtaskResponseTest {
         subtask.setId(6L);
         subtask.setIssueKey("DEBUG-6");
         subtask.setSummary("Subtask completed with Closed status");
+        subtask.setType(IssueType.SUB_TASK);
+        subtask.setPriority(Priority.HIGHEST);
         subtask.setStatus(closedStatus);
 
         SubtaskResponse dto = SubtaskResponse.from(subtask);
         assertNotNull(dto);
         assertEquals("Closed", dto.getStatus());
         assertEquals("DONE", dto.getStatusCategory());
+        assertEquals(IssueType.SUB_TASK, dto.getType());
+        assertEquals(Priority.HIGHEST, dto.getPriority());
     }
 
     @Test

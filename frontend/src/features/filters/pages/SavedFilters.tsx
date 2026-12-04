@@ -18,11 +18,18 @@ import ConfirmModal from '../../../components/common/ConfirmModal';
 import type { SavedFilter, SavedFilterCriteria, User } from '../../../types';
 import { filterService } from '../../../services/filterService';
 import { memberService } from '../../../services/memberService';
+import { workflowService } from '../../../services/workflowService';
 import { mapUserResponseToUser, useAuthStore } from '../../../store/authStore';
 import { mapMemberToUser } from '../../../utils/member';
 import { useProjectStore } from '../../../store/projectStore';
 import { toast } from '../../../store/toastStore';
 import { MESSAGES } from '../../../constants/messages';
+import {
+  extractFilterProjectIds,
+  intersectFilterMembers,
+  mergeUniqueMembers,
+} from '../utils/filterShareMembers';
+import { buildCriteriaChips } from '../utils/filterCriteriaChips';
 import { navigateToSavedFilter } from '../../../utils/filterNavigation';
 import ShareFilterModal from '../components/ShareFilterModal';
 import SubscribeModal from '../components/SubscribeModal';
@@ -58,29 +65,15 @@ export function mapSavedFilter(raw: any): SavedFilter {
   };
 }
 
-/** Gom tiêu chí của bộ lọc thành danh sách chip để hiển thị */
-function criteriaChips(c: SavedFilterCriteria): string[] {
-  const chips: string[] = [];
-  if (c.keyword) chips.push(`từ khóa: ${c.keyword}`);
-  (c.types || c.type || []).forEach((t) => chips.push(`loại: ${t}`));
-  (c.statuses || c.status || []).forEach((s) => chips.push(`trạng thái: ${s}`));
-  (c.priorities || c.priority || []).forEach((p) => chips.push(`ưu tiên: ${p}`));
-  (c.labels || []).forEach((l) => chips.push(`nhãn: ${l}`));
-  if ((c.assigneeIds || c.assignee || []).length > 0) {
-    chips.push(`người thực hiện: ${(c.assigneeIds || c.assignee || []).length} người`);
-  }
-  if (c.fromDate) chips.push(`từ ngày: ${c.fromDate}`);
-  if (c.toDate) chips.push(`đến ngày: ${c.toDate}`);
-  if (c.quick) chips.push(`lọc nhanh: ${c.quick}`);
-  return chips;
-}
-
 export default function SavedFilters() {
   const currentUser = useAuthStore((s) => s.user);
   const currentProject = useProjectStore((s) => s.currentProject);
+  const projects = useProjectStore((s) => s.projects);
 
   const [filters, setFilters] = useState<SavedFilter[]>([]);
-  const [members, setMembers] = useState<User[]>([]);
+  const [statusNameMap, setStatusNameMap] = useState<Record<string, string>>({});
+  const [shareMembers, setShareMembers] = useState<User[]>([]);
+  const [shareMembersLoading, setShareMembersLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -112,26 +105,98 @@ export default function SavedFilters() {
   }, [fetchFilters]);
 
   useEffect(() => {
-    if (!currentProject?.id) {
-      setMembers([]);
-      return;
+    const hasStatusIds = filters.some((f) => (f.filters?.statusIds || []).length > 0);
+    if (!hasStatusIds) return;
+
+    const projectIdSet = new Set<string>();
+    filters.forEach((f) => {
+      extractFilterProjectIds(f).forEach((pid) => projectIdSet.add(pid));
+    });
+    if (projectIdSet.size === 0) {
+      if (currentProject?.id) projectIdSet.add(String(currentProject.id));
+      projects.forEach((p) => projectIdSet.add(String(p.id)));
     }
+    if (projectIdSet.size === 0) return;
+
     let active = true;
-    memberService
-      .getMembers(currentProject.id)
-      .then((res) => {
-        if (!active) return;
-        const raw: any = res?.data;
-        const list: any[] = Array.isArray(raw) ? raw : raw?.content || [];
-        setMembers(list.map(mapMemberToUser));
-      })
-      .catch(() => {
-        if (active) setMembers([]);
+    Promise.all(
+      Array.from(projectIdSet).map((pid) =>
+        workflowService
+          .getWorkflow(pid)
+          .then((res) => (res?.data?.statuses || []) as Array<{ id: string | number; name: string }>)
+          .catch(() => [] as Array<{ id: string | number; name: string }>),
+      ),
+    ).then((lists) => {
+      if (!active) return;
+      const nextMap: Record<string, string> = {};
+      lists.forEach((statuses) => {
+        statuses.forEach((st) => {
+          if (st?.id !== undefined && st?.name) {
+            nextMap[String(st.id)] = st.name;
+          }
+        });
       });
+      setStatusNameMap(nextMap);
+    });
+
     return () => {
       active = false;
     };
-  }, [currentProject?.id]);
+  }, [filters, currentProject?.id, projects]);
+
+  useEffect(() => {
+    if (!sharingFilter) {
+      setShareMembers([]);
+      setShareMembersLoading(false);
+      return;
+    }
+
+    const filterProjectIds = extractFilterProjectIds(sharingFilter);
+    const targetProjectIds =
+      filterProjectIds.length > 0
+        ? filterProjectIds
+        : projects.length > 0
+          ? projects.map((p) => String(p.id))
+          : currentProject?.id
+            ? [String(currentProject.id)]
+            : [];
+
+    if (targetProjectIds.length === 0) {
+      setShareMembers([]);
+      setShareMembersLoading(false);
+      return;
+    }
+
+    let active = true;
+    setShareMembersLoading(true);
+    Promise.all(
+      targetProjectIds.map((pid) =>
+        memberService
+          .getMembers(pid)
+          .then((res) => {
+            const raw: any = res?.data;
+            const list: any[] = Array.isArray(raw) ? raw : raw?.content || [];
+            return list.map(mapMemberToUser);
+          })
+          .catch(() => [] as User[]),
+      ),
+    )
+      .then((memberLists) => {
+        if (!active) return;
+        const resolved =
+          filterProjectIds.length > 0
+            ? intersectFilterMembers(memberLists, currentUser?.id)
+            : mergeUniqueMembers(memberLists, currentUser?.id);
+        setShareMembers(resolved);
+      })
+      .finally(() => {
+        if (active) setShareMembersLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [sharingFilter, projects, currentProject?.id, currentUser?.id]);
 
   function isOwner(f: SavedFilter): boolean {
     return !!currentUser?.id && String(f.owner?.id) === String(currentUser.id);
@@ -173,11 +238,12 @@ export default function SavedFilters() {
       await filterService.shareFilter(sharingFilter.id, userIds);
       toast.success(MESSAGES.FILTER.SHARE_SUCCESS);
       await fetchFilters();
+      setSharingFilter(null);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || MESSAGES.COMMON.ACTION_FAILED);
+      throw err;
     } finally {
       setBusyId(null);
-      setSharingFilter(null);
     }
   }
 
@@ -188,11 +254,12 @@ export default function SavedFilters() {
       await filterService.updateSubscription(subscribingFilter.id, true, frequency, sendHour);
       toast.success(MESSAGES.FILTER.SUBSCRIBE_SUCCESS);
       await fetchFilters();
+      setSubscribingFilter(null);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || MESSAGES.COMMON.ACTION_FAILED);
+      throw err;
     } finally {
       setBusyId(null);
-      setSubscribingFilter(null);
     }
   }
 
@@ -221,6 +288,23 @@ export default function SavedFilters() {
     window.dispatchEvent(new PopStateEvent('popstate'));
   }
 
+  const getFilterProjectLabel = useCallback(
+    (f: SavedFilter): string => {
+      const pids = extractFilterProjectIds(f);
+      if (pids.length === 0) return 'Tất cả dự án';
+      if (pids.length === 1) {
+        const proj = projects.find((p) => String(p.id) === pids[0]);
+        return proj ? `${proj.name} (${proj.key})` : `Dự án #${pids[0]}`;
+      }
+      const names = pids.map((pid) => {
+        const proj = projects.find((p) => String(p.id) === pid);
+        return proj ? proj.key || proj.name : `#${pid}`;
+      });
+      return `Dự án: ${names.join(', ')}`;
+    },
+    [projects],
+  );
+
   const filteredList = useMemo(() => {
     return filters.filter((f) => {
       // Tab filter
@@ -232,12 +316,13 @@ export default function SavedFilters() {
         const query = searchQuery.trim().toLowerCase();
         const matchesName = f.name.toLowerCase().includes(query);
         const matchesOwner = f.owner?.name?.toLowerCase().includes(query);
-        const matchesChips = criteriaChips(f.filters).some((c) => c.toLowerCase().includes(query));
-        return matchesName || matchesOwner || matchesChips;
+        const matchesProject = getFilterProjectLabel(f).toLowerCase().includes(query);
+        const matchesChips = buildCriteriaChips(f.filters, statusNameMap).some((c) => c.toLowerCase().includes(query));
+        return matchesName || matchesOwner || matchesProject || matchesChips;
       }
       return true;
     });
-  }, [filters, activeTab, searchQuery, currentUser?.id]);
+  }, [filters, activeTab, searchQuery, currentUser?.id, statusNameMap, getFilterProjectLabel]);
 
   return (
     <div className="h-full overflow-y-auto bg-white">
@@ -341,7 +426,7 @@ export default function SavedFilters() {
         {!loading && !loadFailed && filteredList.length > 0 && (
           <div className="space-y-3">
             {filteredList.map((f) => {
-              const chips = criteriaChips(f.filters);
+              const chips = buildCriteriaChips(f.filters, statusNameMap);
               const owner = isOwner(f);
               const busy = busyId === f.id;
 
@@ -352,9 +437,12 @@ export default function SavedFilters() {
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Bookmark className="w-3.5 h-3.5 text-[#E53E3E]" />
+                      <div className="flex items-center flex-wrap gap-2 mb-1">
+                        <Bookmark className="w-3.5 h-3.5 text-[#E53E3E] shrink-0" />
                         <h3 className="text-sm font-semibold text-[#1A1A1A]">{f.name}</h3>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FAF9F6] border border-[#E5E5E7] text-[#4A4A4F] font-medium">
+                          {getFilterProjectLabel(f)}
+                        </span>
                         {!owner ? (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F7F7F8] border border-[#E5E5E7] text-[#6B6B70]">
                             được chia sẻ với tôi
@@ -418,32 +506,52 @@ export default function SavedFilters() {
                     </div>
 
                     <div className="flex flex-col items-end gap-3 shrink-0">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          f.emailSubscription ? handleUnsubscribe(f) : setSubscribingFilter(f)
-                        }
-                        className="flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <div
-                          className={`w-8 h-4 rounded-full transition-colors relative ${
-                            f.emailSubscription ? 'bg-[#1A1A1A]' : 'bg-[#E5E5E7]'
-                          }`}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={!!f.emailSubscription}
+                          aria-label={f.emailSubscription ? 'Tắt đăng ký nhận email' : 'Bật đăng ký nhận email'}
+                          title={f.emailSubscription ? 'Tắt đăng ký nhận email' : 'Bật đăng ký nhận email'}
+                          disabled={busy}
+                          onClick={() =>
+                            f.emailSubscription ? handleUnsubscribe(f) : setSubscribingFilter(f)
+                          }
+                          className="shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <div
-                            className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
-                              f.emailSubscription ? 'translate-x-4' : 'translate-x-0.5'
+                            className={`w-8 h-4 rounded-full transition-colors relative ${
+                              f.emailSubscription ? 'bg-[#1A1A1A]' : 'bg-[#E5E5E7]'
                             }`}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1 text-xs text-[#6B6B70]">
+                          >
+                            <div
+                              className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
+                                f.emailSubscription ? 'translate-x-4' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title={f.emailSubscription ? 'Chỉnh sửa lịch nhận email' : 'Đăng ký nhận email'}
+                          onClick={() => setSubscribingFilter(f)}
+                          className={`flex items-center gap-1 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                            f.emailSubscription
+                              ? 'text-[#1A1A1A] hover:text-[#E53E3E]'
+                              : 'text-[#6B6B70] hover:text-[#1A1A1A]'
+                          }`}
+                        >
                           <Mail className="w-3 h-3" />
-                          {f.emailSubscription
-                            ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'Thứ 2 hàng tuần'} · ${formatSendHour(f.sendHour)})`
-                            : 'Đăng ký nhận email'}
-                        </div>
-                      </button>
+                          <span>
+                            {f.emailSubscription
+                              ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'Thứ 2 hàng tuần'} · ${formatSendHour(f.sendHour)})`
+                              : 'Đăng ký nhận email'}
+                          </span>
+                          {f.emailSubscription && <Pencil className="w-3 h-3 text-[#9B9B9F]" />}
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-2">
                         <button
@@ -456,17 +564,15 @@ export default function SavedFilters() {
                           <span>Áp dụng</span>
                         </button>
 
-                        {owner && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            title="Đổi tên bộ lọc"
-                            onClick={() => setEditingFilter(f)}
-                            className="text-[#9B9B9F] hover:text-[#1A1A1A] transition-colors disabled:opacity-40 disabled:cursor-not-allowed p-1.5 rounded hover:bg-[#F7F7F8]"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={!owner || busy}
+                          title={owner ? 'Đổi tên bộ lọc' : MESSAGES.FILTER.OWNER_ONLY}
+                          onClick={() => setEditingFilter(f)}
+                          className="text-[#9B9B9F] hover:text-[#1A1A1A] transition-colors disabled:opacity-40 disabled:cursor-not-allowed p-1.5 rounded hover:bg-[#F7F7F8]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
 
                         <button
                           type="button"
@@ -501,7 +607,8 @@ export default function SavedFilters() {
         isOpen={!!sharingFilter}
         filterName={sharingFilter?.name || ''}
         initialUserIds={sharingFilter?.sharedWith?.map((u) => u.id) || []}
-        users={members.filter((m) => String(m.id) !== String(currentUser?.id))}
+        users={shareMembers}
+        loading={shareMembersLoading}
         onClose={() => setSharingFilter(null)}
         onShare={handleShare}
       />

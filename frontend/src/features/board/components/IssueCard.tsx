@@ -2,21 +2,8 @@ import React from 'react';
 import { GripVertical, CheckSquare, Tag } from 'lucide-react';
 import type { Issue } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
-import { getPriorityDisplay } from '../../../constants/enums';
+import { getIssueTypeDisplay, getPriorityDisplay } from '../../../constants/enums';
 import { getSubtaskProgress } from '../utils/subtaskProgress';
-
-const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
-  Bug: { label: 'Bug', color: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/30' },
-  BUG: { label: 'Bug', color: 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/30' },
-  Story: { label: 'Story', color: 'text-[#059669] bg-[#ECFDF5] border-[#10B981]/30' },
-  STORY: { label: 'Story', color: 'text-[#059669] bg-[#ECFDF5] border-[#10B981]/30' },
-  Task: { label: 'Task', color: 'text-[#2563EB] bg-[#EFF6FF] border-[#3B82F6]/30' },
-  TASK: { label: 'Task', color: 'text-[#2563EB] bg-[#EFF6FF] border-[#3B82F6]/30' },
-  Epic: { label: 'Epic', color: 'text-[#7C3AED] bg-[#F5F3FF] border-[#8B5CF6]/30' },
-  EPIC: { label: 'Epic', color: 'text-[#7C3AED] bg-[#F5F3FF] border-[#8B5CF6]/30' },
-  'Sub-task': { label: 'Sub-task', color: 'text-[#6B7280] bg-[#F3F4F6] border-[#D1D5DB]' },
-  SUB_TASK: { label: 'Sub-task', color: 'text-[#6B7280] bg-[#F3F4F6] border-[#D1D5DB]' },
-};
 
 interface IssueCardProps {
   issue: Issue;
@@ -26,7 +13,7 @@ interface IssueCardProps {
 }
 
 export default function IssueCard({ issue, doneStatusNames, isReadOnly = false, onClick }: IssueCardProps) {
-  const typeCfg = TYPE_CONFIG[issue.type] || { label: issue.type || 'Task', color: 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]' };
+  const typeCfg = getIssueTypeDisplay(issue.type);
   const isBug = issue.type?.toUpperCase() === 'BUG' || issue.type === 'Bug';
 
   // Subtask progress calculation
@@ -43,7 +30,10 @@ export default function IssueCard({ issue, doneStatusNames, isReadOnly = false, 
       {/* Top row: Type badge & Key */}
       <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border uppercase tracking-wider ${typeCfg.color}`}>
+          <span
+            title={typeCfg.title}
+            className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border uppercase tracking-wider ${typeCfg.badgeClass}`}
+          >
             {typeCfg.label}
           </span>
           <span className="text-[11px] font-mono text-[#6B6B70] font-medium truncate">

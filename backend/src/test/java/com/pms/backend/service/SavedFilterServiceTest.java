@@ -156,4 +156,19 @@ public class SavedFilterServiceTest {
             return items.size() == 1 && items.get(0).getId().equals(202L);
         }));
     }
+
+    @Test
+    void testGetAccessibleFilters_ExcludesSharedFilterWhenRemovedFromProject() {
+        savedFilter.setCriteria("{\"projectIds\":[1]}");
+        savedFilter.setIsShared(true);
+        savedFilter.getSharedUsers().add(authorizedUser);
+
+        when(filterRepository.findAccessibleFilters(authorizedUser.getId())).thenReturn(List.of(savedFilter));
+        // authorizedUser is no longer a member of project 1
+        when(projectMemberRepository.findByUserId(authorizedUser.getId())).thenReturn(List.of());
+
+        List<com.pms.backend.dto.SavedFilterResponse> result = savedFilterService.getAccessibleFilters(authorizedUser);
+
+        assertTrue(result.isEmpty());
+    }
 }

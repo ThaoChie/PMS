@@ -306,7 +306,7 @@ export default function Members({ role }: MembersProps) {
                 Quyền thao tác dự án (Project Permissions)
               </h2>
               <p className="text-xs text-[#6B6B70] mt-1">
-                Cấu hình các quyền hạn có mức độ ảnh hưởng lớn đến dữ liệu dự án. Quản lý dự án (PM/Admin) luôn có toàn quyền thực hiện.
+                Cấu hình các quyền hạn có mức độ ảnh hưởng lớn đến dữ liệu dự án. Quản lý dự án (PM) luôn có toàn quyền thực hiện.
               </p>
             </div>
             {canManage && (
@@ -364,7 +364,7 @@ export default function Members({ role }: MembersProps) {
                   Cho phép thành viên xóa công việc (Allow members to delete issues)
                 </label>
                 <p className="text-[11px] text-[#6B6B70] mt-0.5 leading-relaxed">
-                  Khi bật, người tạo (Reporter) hoặc người thực hiện (Assignee) có thể xóa công việc vĩnh viễn khỏi dự án. Khi tắt, chỉ Quản lý dự án (PM/Admin) mới có quyền xóa.
+                  Khi bật, người tạo (Reporter) hoặc người thực hiện (Assignee) có thể xóa công việc vĩnh viễn khỏi dự án. Khi tắt, chỉ Quản lý dự án (PM) mới có quyền xóa.
                 </p>
               </div>
             </div>
@@ -389,7 +389,7 @@ export default function Members({ role }: MembersProps) {
                   Cho phép thành viên xóa công việc con (Allow members to delete subtasks)
                 </label>
                 <p className="text-[11px] text-[#6B6B70] mt-0.5 leading-relaxed">
-                  Khi bật, thành viên có thể xóa các công việc con (subtask) khỏi công việc cha. Khi tắt, chỉ Quản lý dự án (PM/Admin) mới có thể xóa subtask.
+                  Khi bật, thành viên có thể xóa các công việc con (subtask) khỏi công việc cha. Khi tắt, chỉ Quản lý dự án (PM) mới có thể xóa subtask.
                 </p>
               </div>
             </div>
@@ -447,7 +447,7 @@ export default function Members({ role }: MembersProps) {
 
           {!canManage && (
             <p className="text-[11px] text-[#9B9B9F] mt-2.5 italic">
-              * Bạn đang truy cập với vai trò thành viên thông thường. Chỉ Quản lý dự án (PM/Admin) mới có quyền thay đổi các cài đặt này.
+              * Bạn đang truy cập với vai trò thành viên thông thường. Chỉ Quản lý dự án (PM) mới có quyền thay đổi các cài đặt này.
             </p>
           )}
         </div>

@@ -41,6 +41,8 @@ export interface SavedFilterCriteria {
   labels?: string[];
   fromDate?: string;
   toDate?: string;
+  updatedFromDate?: string;
+  updatedToDate?: string;
   quick?: string;
   type?: import('./issue').IssueType[];
   status?: import('./issue').IssueStatus[];

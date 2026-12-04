@@ -190,12 +190,20 @@ public class IssueSearchDao {
             predicates.add(labelJoin.get("name").in(request.getLabels()));
         }
 
-        // Date range
+        // Created date range
         if (request.getFromDate() != null) {
             predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), request.getFromDate().atStartOfDay()));
         }
         if (request.getToDate() != null) {
             predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), request.getToDate().atTime(LocalTime.MAX)));
+        }
+
+        // Updated date range
+        if (request.getUpdatedFromDate() != null) {
+            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedAt"), request.getUpdatedFromDate().atStartOfDay()));
+        }
+        if (request.getUpdatedToDate() != null) {
+            predicates.add(cb.lessThanOrEqualTo(root.get("updatedAt"), request.getUpdatedToDate().atTime(LocalTime.MAX)));
         }
 
         // Quick filter
@@ -271,5 +279,37 @@ public class IssueSearchDao {
         }
         // Default order by updatedAt desc
         query.orderBy(cb.desc(root.get("updatedAt")));
+    }
+
+    /**
+     * Lấy danh sách tên nhãn (Label) duy nhất trong các dự án được phép truy cập.
+     */
+    public List<String> findAvailableLabels(List<Long> requestedProjectIds, List<Long> accessibleProjectIds) {
+        if (accessibleProjectIds != null && accessibleProjectIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> targetIds;
+        if (requestedProjectIds != null && !requestedProjectIds.isEmpty()) {
+            targetIds = accessibleProjectIds == null
+                    ? requestedProjectIds
+                    : requestedProjectIds.stream()
+                            .filter(accessibleProjectIds::contains)
+                            .collect(Collectors.toList());
+            if (targetIds.isEmpty()) {
+                return Collections.emptyList();
+            }
+        } else {
+            targetIds = accessibleProjectIds;
+        }
+
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<String> query = cb.createQuery(String.class);
+        Root<Label> root = query.from(Label.class);
+        query.select(root.get("name")).distinct(true);
+        if (targetIds != null && !targetIds.isEmpty()) {
+            query.where(root.get("project").get("id").in(targetIds));
+        }
+        query.orderBy(cb.asc(cb.lower(root.get("name"))));
+        return entityManager.createQuery(query).getResultList();
     }
 }

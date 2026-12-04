@@ -66,7 +66,7 @@ public class ReportController {
     }
 
     @GetMapping({"/api/projects/{projectId}/reports/productivity", "/projects/{projectId}/reports/productivity"})
-    @PreAuthorize("@projectSecurity.isPmOrAdmin(#projectId)")
+    @PreAuthorize("@projectSecurity.isMember(#projectId)")
     public ApiResponse<ProductivityReportResponse> getProductivityReport(
             @PathVariable Long projectId,
             @ModelAttribute ProductivityFilterRequest filter) {
@@ -103,7 +103,7 @@ public class ReportController {
     }
 
     @GetMapping({"/api/projects/{projectId}/reports/bugs", "/projects/{projectId}/reports/bugs"})
-    @PreAuthorize("@projectSecurity.hasRole(#projectId, 'PM', 'QA') or @projectSecurity.isPmOrAdmin(#projectId) or @projectSecurity.isMember(#projectId)")
+    @PreAuthorize("@projectSecurity.hasRole(#projectId, 'PM', 'QA') or @projectSecurity.isPmOrAdmin(#projectId)")
     public ApiResponse<BugReportResponse> getBugReport(
             @PathVariable Long projectId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -112,7 +112,7 @@ public class ReportController {
     }
 
     @GetMapping({"/api/projects/{projectId}/reports/bugs/export", "/projects/{projectId}/reports/bugs/export"})
-    @PreAuthorize("@projectSecurity.hasRole(#projectId, 'PM', 'QA') or @projectSecurity.isPmOrAdmin(#projectId) or @projectSecurity.isMember(#projectId)")
+    @PreAuthorize("@projectSecurity.hasRole(#projectId, 'PM', 'QA') or @projectSecurity.isPmOrAdmin(#projectId)")
     public ResponseEntity<byte[]> exportBugReport(
             @PathVariable Long projectId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

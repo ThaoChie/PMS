@@ -78,9 +78,12 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
     }
   }, [propFrom, propTo]);
 
-  // Load project members for filter dropdown
+  const effectiveRole = (currentProject?.myRole || role || '').toLowerCase();
+  const isPmOrAdmin = effectiveRole === 'pm' || effectiveRole === 'admin';
+
+  // Load project members for filter dropdown (PM/Admin only)
   useEffect(() => {
-    if (currentProject?.id) {
+    if (currentProject?.id && isPmOrAdmin) {
       memberService.getMembers(String(currentProject.id))
         .then((res: any) => {
           const raw = res?.data || res || [];
@@ -88,8 +91,10 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
           setProjectMembers(list);
         })
         .catch(() => setProjectMembers([]));
+    } else {
+      setProjectMembers([]);
     }
-  }, [currentProject?.id]);
+  }, [currentProject?.id, isPmOrAdmin]);
 
   // Fetch report on project or filter change
   useEffect(() => {
@@ -189,7 +194,7 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
     }
   };
 
-  const isMemberRole = role === 'member' || report?.scope === 'PROJECT_SUMMARY';
+  const isProjectSummaryOnly = !isPmOrAdmin || report?.scope === 'PROJECT_SUMMARY';
 
   const toggleArrayFilter = (field: 'memberIds' | 'roles' | 'issueTypes' | 'priorities' | 'statuses', val: any) => {
     const cur = (filter[field] as any[]) || [];
@@ -222,22 +227,18 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
     inProgress: m.inProgressIssues || 0,
   }));
 
-  if (isMemberRole) {
-    return (
-      <div className="border border-[#E5E5E7] rounded-xl p-8 bg-white text-center">
-        <h3 className="text-base font-semibold text-[#1A1A1A] mb-2">{MESSAGES.REPORTS.TAB_PRODUCTIVITY}</h3>
-        <p className="text-sm text-[#6B6B70] max-w-lg mx-auto">
-          {MESSAGES.REPORTS.PERMISSION_DENIED}
-        </p>
-      </div>
-    );
-  }
-
   const selectedMemberCount = (filter.memberIds || []).length;
 
   return (
     <div className="space-y-6">
-      {/* Filter Bar */}
+      {isProjectSummaryOnly && (
+        <div className="border border-[#E5E5E7] rounded-xl px-4 py-3 bg-[#F9F9FB] text-xs text-[#6B6B70]">
+          Đang hiển thị <span className="font-semibold text-[#1A1A1A]">báo cáo năng suất tổng hợp mức toàn dự án</span>. Chỉ Quản lý dự án (PM) mới có quyền xem và lọc chi tiết theo từng thành viên.
+        </div>
+      )}
+
+      {/* Filter Bar (PM/Admin only) */}
+      {!isProjectSummaryOnly && (
       <div className="border border-[#E5E5E7] rounded-xl p-4 bg-white shadow-xs space-y-3.5">
         {/* Row 1: Kỳ báo cáo (Từ ngày đến ngày) & [ ] Chỉ công việc quá hạn trên cùng 1 hàng */}
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -760,6 +761,7 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
           </div>
         )}
       </div>
+      )}
 
       {loading && (
         <div className="py-12 text-center text-xs text-[#9B9B9F] flex items-center justify-center gap-2">

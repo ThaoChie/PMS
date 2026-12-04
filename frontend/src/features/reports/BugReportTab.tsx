@@ -4,26 +4,38 @@ import {
 } from 'recharts';
 import { useProjectStore } from '../../store/projectStore';
 import { reportService } from '../../services/reportService';
-import type { BugReportItem, BugReportResponse } from '../../types';
+import type { BugReportItem, BugReportResponse, Role } from '../../types';
 import { CustomTooltip } from './ProgressTab';
 
 interface BugReportTabProps {
+  role?: Role;
   from?: string;
   to?: string;
 }
 
-export const BugReportTab: React.FC<BugReportTabProps> = ({ from, to }) => {
+export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) => {
   const currentProject = useProjectStore((s) => s.currentProject);
   const [data, setData] = useState<BugReportItem[]>([]);
   const [report, setReport] = useState<BugReportResponse | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const effectiveRole = (currentProject?.myRole || role || '').toLowerCase();
+  const canAccessBugReport = effectiveRole === 'pm' || effectiveRole === 'admin' || effectiveRole === 'qa';
+
   useEffect(() => {
     if (!currentProject?.id) {
       setData([]);
       setReport(null);
       setForbidden(false);
+      return;
+    }
+
+    if (!canAccessBugReport) {
+      setData([]);
+      setReport(null);
+      setForbidden(true);
+      setLoading(false);
       return;
     }
 
@@ -49,7 +61,7 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ from, to }) => {
         setData([]);
       })
       .finally(() => setLoading(false));
-  }, [currentProject?.id, from, to]);
+  }, [currentProject?.id, from, to, canAccessBugReport]);
 
   if (loading) {
     return (

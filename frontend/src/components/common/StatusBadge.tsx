@@ -1,30 +1,15 @@
 import React from 'react';
 import type { IssueStatus } from '../../types';
+import { getStatusCategoryBadgeClass } from '../../constants/enums';
 
 interface StatusBadgeProps {
   status: IssueStatus | string;
+  statusCategory?: string;
   className?: string;
 }
 
-export default function StatusBadge({ status, className = '' }: StatusBadgeProps) {
-  let badgeStyles = 'bg-blue-50 text-blue-700 border-blue-200';
-
-  switch (status) {
-    case 'To Do':
-    case 'TODO':
-      badgeStyles = 'bg-gray-100 text-gray-700 border-gray-300';
-      break;
-    case 'Done':
-    case 'DONE':
-      badgeStyles = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      break;
-    case 'In Progress':
-    case 'IN_PROGRESS':
-    case 'Pending Approval':
-    default:
-      badgeStyles = 'bg-blue-50 text-blue-700 border-blue-200';
-      break;
-  }
+export default function StatusBadge({ status, statusCategory, className = '' }: StatusBadgeProps) {
+  const badgeStyles = getStatusCategoryBadgeClass(status, statusCategory);
 
   return (
     <span

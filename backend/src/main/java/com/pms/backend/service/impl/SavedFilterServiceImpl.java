@@ -52,9 +52,13 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
     @Transactional(readOnly = true)
     public List<SavedFilterResponse> getAccessibleFilters(User currentUser) {
         List<SavedFilter> filters = filterRepository.findAccessibleFilters(currentUser.getId());
+        Set<Long> userProjectIds = getUserProjectIds(currentUser.getId());
         List<SavedFilterResponse> responses = new ArrayList<>();
 
         for (SavedFilter filter : filters) {
+            if (!hasProjectAccessForFilter(filter, currentUser.getId(), userProjectIds)) {
+                continue;
+            }
             Optional<FilterSubscription> sub = subscriptionRepository.findByFilterIdAndUserId(filter.getId(), currentUser.getId());
             boolean subscribed = sub.isPresent();
             String freq = sub.map(FilterSubscription::getFrequency).orElse(null);
@@ -76,6 +80,11 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
             throw new ForbiddenException("You do not have access to this filter");
         }
 
+        Set<Long> userProjectIds = getUserProjectIds(currentUser.getId());
+        if (!hasProjectAccessForFilter(filter, currentUser.getId(), userProjectIds)) {
+            throw new ForbiddenException("You do not have access to this filter");
+        }
+
         Optional<FilterSubscription> sub = subscriptionRepository.findByFilterIdAndUserId(filter.getId(), currentUser.getId());
         return SavedFilterResponse.from(
                 filter,
@@ -84,6 +93,23 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
                 sub.map(FilterSubscription::getFrequency).orElse(null),
                 sub.map(FilterSubscription::getSendHour).orElse(null)
         );
+    }
+
+    private Set<Long> getUserProjectIds(Long userId) {
+        if (projectMemberRepository == null || userId == null) {
+            return Collections.emptySet();
+        }
+        return projectMemberRepository.findByUserId(userId).stream()
+                .map(pm -> pm.getProject().getId())
+                .collect(Collectors.toSet());
+    }
+
+    private boolean hasProjectAccessForFilter(SavedFilter filter, Long userId, Set<Long> userProjectIds) {
+        if (filter.getUser() != null && filter.getUser().getId().equals(userId)) {
+            return true;
+        }
+        List<Long> criteriaProjectIds = extractProjectIdsFromCriteria(filter.getCriteria());
+        return criteriaProjectIds.isEmpty() || userProjectIds.containsAll(criteriaProjectIds);
     }
 
     @Transactional
@@ -307,10 +333,14 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
     }
 
     public List<Long> extractProjectIdsFromCriteria(String criteriaJson) {
-        if (criteriaJson == null || criteriaJson.isBlank()) return Collections.emptyList();
+        return extractProjectIdsFromCriteria(objectMapper, criteriaJson);
+    }
+
+    public static List<Long> extractProjectIdsFromCriteria(ObjectMapper mapper, String criteriaJson) {
+        if (criteriaJson == null || criteriaJson.isBlank() || mapper == null) return Collections.emptyList();
         List<Long> result = new ArrayList<>();
         try {
-            JsonNode root = objectMapper.readTree(criteriaJson);
+            JsonNode root = mapper.readTree(criteriaJson);
             if (root.has("projectIds") && root.get("projectIds").isArray()) {
                 for (JsonNode n : root.get("projectIds")) {
                     if (n.isNumber()) result.add(n.asLong());

@@ -7,6 +7,7 @@ import {
   Check,
   X,
   ArrowRight,
+  Lock,
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/projectStore';
 import { useAuthStore } from '../../../store/authStore';
@@ -17,11 +18,17 @@ import { searchService, type IssueSearchCriteria } from '../../../services/searc
 import { filterService } from '../../../services/filterService';
 import { toast } from '../../../store/toastStore';
 import { MESSAGES } from '../../../constants/messages';
+import { ISSUE_LIST_QUICK_FILTERS } from '../../../constants/enums';
 import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 import { useDebounce } from '../../../hooks/useDebounce';
 import { filtersToSearchParams, searchParamsToFilters } from '../../../utils/searchParams';
-import { getCreatedDateRangeError } from '../../../utils/dateUtils';
+import {
+  getCreatedDateRangeError,
+  getUpdatedDateRangeError,
+} from '../../../utils/dateUtils';
 import { paginateItems } from '../../../utils/pagination';
+import { shouldResetFiltersOnProjectSwitch } from '../../../utils/filterNavigation';
+import { isProjectStatusClosed } from '../utils/issuePermissions';
 import type { Issue, SavedFilter } from '../../../types';
 import IssueTable, {
   filterTopLevelIssues,
@@ -33,6 +40,11 @@ import AdvancedSearchPanel, {
   EMPTY_CRITERIA,
   type AdvancedSearchCriteria,
 } from '../../search/components/AdvancedSearchPanel';
+import {
+  buildSearchCriteriaPayload,
+  hasActiveSearchFilters,
+  normalizeAdvancedCriteria,
+} from '../../search/utils/advancedSearchCriteria';
 import SaveFilterModal, { type SaveFilterData } from '../../filters/components/SaveFilterModal';
 import { mapSavedFilter } from '../../filters';
 
@@ -90,19 +102,9 @@ function criteriaFromUrl(): { criteria: AdvancedSearchCriteria; quick: string; f
   const searchParams = new URLSearchParams(window.location.search);
   const filterId = searchParams.get('filterId');
   const raw = searchParamsToFilters(searchParams);
-  const toArray = (v: any): string[] =>
-    v === undefined || v === null || v === '' ? [] : Array.isArray(v) ? v.map(String) : [String(v)];
 
   return {
-    criteria: {
-      keyword: typeof raw.keyword === 'string' ? raw.keyword : '',
-      types: toArray(raw.types),
-      statusIds: toArray(raw.statusIds),
-      priorities: toArray(raw.priorities),
-      assigneeIds: toArray(raw.assigneeIds),
-      fromDate: typeof raw.fromDate === 'string' ? raw.fromDate : '',
-      toDate: typeof raw.toDate === 'string' ? raw.toDate : '',
-    },
+    criteria: normalizeAdvancedCriteria(raw),
     quick: typeof raw.quick === 'string' ? raw.quick : '',
     filterId,
   };
@@ -128,7 +130,7 @@ interface IssueListProps {
 }
 
 export default function IssueList({ onSelectIssue }: IssueListProps) {
-  const { currentProject } = useProjectStore();
+  const { projects, currentProject } = useProjectStore();
   const currentUser = useAuthStore((s) => s.user);
   const initial = useMemo(() => criteriaFromUrl(), []);
 
@@ -137,13 +139,15 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [sortField, setSortField] = useState<SortField>('key');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [hasColumnSortOverride, setHasColumnSortOverride] = useState(false);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(50);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [criteria, setCriteria] = useState<AdvancedSearchCriteria>(initial.criteria);
   const [activeQuick, setActiveQuick] = useState<string>(initial.quick);
   const [members, setMembers] = useState<Array<{ id: string; name: string }>>([]);
-  const [statuses, setStatuses] = useState<Array<{ id: string; name: string }>>([]);
+  const [statuses, setStatuses] = useState<Array<{ id: string; name: string; category?: string }>>([]);
+  const [availableLabels, setAvailableLabels] = useState<string[]>([]);
   const [showSaveFilter, setShowSaveFilter] = useState(false);
 
   // Bộ lọc đã lưu
@@ -159,49 +163,66 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   // Gõ từ khóa thì chờ 400ms mới gọi API để đỡ gọi liên tục
   const debouncedKeyword = useDebounce(criteria.keyword, 400);
 
-  const hasFilters = !!(
-    criteria.keyword ||
-    criteria.types.length ||
-    criteria.statusIds.length ||
-    criteria.priorities.length ||
-    criteria.assigneeIds.length ||
-    criteria.fromDate ||
-    criteria.toDate ||
-    activeQuick
-  );
+  const hasFilters = hasActiveSearchFilters(criteria, activeQuick);
 
   const dateRangeError = getCreatedDateRangeError(criteria.fromDate, criteria.toDate);
-  const hasInvalidDateRange = Boolean(dateRangeError);
+  const updatedDateRangeError = getUpdatedDateRangeError(
+    criteria.updatedFromDate,
+    criteria.updatedToDate,
+  );
+  const activeDateRangeError = dateRangeError || updatedDateRangeError;
+  const hasInvalidDateRange = Boolean(activeDateRangeError);
+
+  const effectiveProjectIds = useMemo(
+    () =>
+      criteria.projectIds.length > 0
+        ? criteria.projectIds
+        : currentProject?.id
+          ? [String(currentProject.id)]
+          : [],
+    [criteria.projectIds, currentProject?.id],
+  );
 
   /** Tiêu chí gửi lên backend (POST /issues/search) */
   const searchCriteria: IssueSearchCriteria = useMemo(
-    () => ({
-      ...(currentProject?.id ? { projectIds: [Number(currentProject.id)] } : {}),
-      ...(debouncedKeyword.trim() ? { keyword: debouncedKeyword.trim() } : {}),
-      ...(criteria.types.length ? { types: criteria.types } : {}),
-      ...(criteria.statusIds.length ? { statusIds: criteria.statusIds.map(Number) } : {}),
-      ...(criteria.priorities.length ? { priorities: criteria.priorities } : {}),
-      ...(criteria.assigneeIds.length ? { assigneeIds: criteria.assigneeIds.map(Number) } : {}),
-      ...(criteria.fromDate ? { fromDate: criteria.fromDate } : {}),
-      ...(criteria.toDate ? { toDate: criteria.toDate } : {}),
-      ...(activeQuick ? { quick: activeQuick } : {}),
-    }),
-    [
-      currentProject?.id,
-      debouncedKeyword,
-      criteria.types,
-      criteria.statusIds,
-      criteria.priorities,
-      criteria.assigneeIds,
-      criteria.fromDate,
-      criteria.toDate,
-      activeQuick,
-    ],
+    () =>
+      buildSearchCriteriaPayload({
+        criteria,
+        debouncedKeyword,
+        activeQuick,
+        fallbackProjectId: currentProject?.id,
+      }),
+    [criteria, debouncedKeyword, activeQuick, currentProject?.id],
   );
 
-  const useServerSearch = Object.keys(searchCriteria).some((k) => k !== 'projectIds');
+  const useServerSearch =
+    criteria.projectIds.length > 0 ||
+    Object.keys(searchCriteria).some((k) => k !== 'projectIds');
+
+  const loadSeqRef = useRef(0);
+  const prevProjectIdRef = useRef<string | number | undefined>(currentProject?.id);
+
+  // Tự động đặt lại toàn bộ điều kiện lọc khi chuyển sang dự án khác (giữ nguyên URL filter khi tải trang ban đầu)
+  useEffect(() => {
+    const nextProjectId = currentProject?.id;
+    const prevProjectId = prevProjectIdRef.current;
+    if (nextProjectId !== undefined && nextProjectId !== null && nextProjectId !== '') {
+      prevProjectIdRef.current = nextProjectId;
+    }
+    if (shouldResetFiltersOnProjectSwitch(prevProjectId, nextProjectId)) {
+      setCriteria(EMPTY_CRITERIA);
+      setActiveQuick('');
+      setActiveSavedFilter(null);
+      setFilterDropdownOpen(false);
+      setIssues([]);
+      setLoadFailed(false);
+      setHasColumnSortOverride(false);
+      setPage(1);
+    }
+  }, [currentProject?.id]);
 
   const loadIssues = useCallback(async () => {
+    const reqId = ++loadSeqRef.current;
     if (!currentProject) {
       setIssues([]);
       return;
@@ -224,20 +245,24 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
         list = res.items;
       } else {
         const res = await issueService.getAllIssues(currentProject.id, {
-          sort: `${sortField === 'key' ? 'issueKey' : sortField},${sortDir}`,
+          sort: 'issueKey,asc',
         });
         list = res.items;
       }
+      if (reqId !== loadSeqRef.current) return;
       setIssues(
         Array.isArray(list) ? list.map((item) => mapIssue(item, currentProject.id)) : [],
       );
     } catch {
+      if (reqId !== loadSeqRef.current) return;
       setIssues([]);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (reqId === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [currentProject, resolvingInitialFilter, hasInvalidDateRange, useServerSearch, searchCriteria, sortField, sortDir]);
+  }, [currentProject, resolvingInitialFilter, hasInvalidDateRange, useServerSearch, searchCriteria]);
 
   useEffect(() => {
     loadIssues();
@@ -298,19 +323,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   // Áp dụng bộ lọc đã lưu vào state
   const applySavedFilter = useCallback((f: SavedFilter, notify: boolean = true) => {
     setActiveSavedFilter(f);
-    const c = f.filters || {};
-    const toArray = (v: any): string[] =>
-      v === undefined || v === null || v === '' ? [] : Array.isArray(v) ? v.map(String) : [String(v)];
-
-    setCriteria({
-      keyword: typeof c.keyword === 'string' ? c.keyword : '',
-      types: toArray(c.types || (c as any).type),
-      statusIds: toArray(c.statusIds || (c as any).statuses || (c as any).status),
-      priorities: toArray(c.priorities || (c as any).priority),
-      assigneeIds: toArray(c.assigneeIds || (c as any).assignee),
-      fromDate: typeof c.fromDate === 'string' ? c.fromDate : '',
-      toDate: typeof c.toDate === 'string' ? c.toDate : '',
-    });
+    const c = (f.filters || {}) as Record<string, any>;
+    setCriteria(normalizeAdvancedCriteria(c));
     setActiveQuick(typeof c.quick === 'string' ? c.quick : '');
 
     if (notify) {
@@ -369,68 +383,99 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Lấy thành viên dự án cho bộ lọc "Người thực hiện"
+  const effectiveProjectKey = effectiveProjectIds.join(',');
+
+  // Lấy thành viên, trạng thái workflow và nhãn theo các dự án đang chọn
   useEffect(() => {
-    if (!currentProject) {
+    if (effectiveProjectIds.length === 0) {
       setMembers([]);
+      setStatuses([]);
+      setAvailableLabels([]);
       return;
     }
     let active = true;
-    memberService
-      .getMembers(currentProject.id)
-      .then((res) => {
-        if (!active) return;
+    const isMulti = effectiveProjectIds.length > 1;
+    const projectKeyMap = new Map(projects.map((p) => [String(p.id), p.key || p.name]));
+
+    Promise.all(
+      effectiveProjectIds.map((pid) => memberService.getMembers(pid).catch(() => null)),
+    ).then((responses) => {
+      if (!active) return;
+      const memberMap = new Map<string, { id: string; name: string }>();
+      responses.forEach((res) => {
         const raw: any = res?.data || [];
         const list: any[] = Array.isArray(raw) ? raw : raw.content || [];
-        setMembers(
-          list.map((m: any) => ({
-            id: String(m.user?.id || m.userId || m.id),
-            name: m.user?.fullName || m.fullName || m.user?.email || m.email || 'Thành viên',
-          })),
-        );
-      })
-      .catch(() => {
-        if (active) setMembers([]);
+        list.forEach((m: any) => {
+          const id = String(m.user?.id || m.userId || m.id);
+          const name = m.user?.fullName || m.fullName || m.user?.email || m.email || 'Thành viên';
+          if (id && !memberMap.has(id)) {
+            memberMap.set(id, { id, name });
+          }
+        });
       });
-    return () => {
-      active = false;
-    };
-  }, [currentProject]);
+      setMembers(Array.from(memberMap.values()));
+    });
 
-  // Lấy danh sách trạng thái từ Workflow của dự án (không hard-code)
-  useEffect(() => {
-    if (!currentProject) {
-      setStatuses([]);
-      return;
-    }
-    let active = true;
-    workflowService
-      .getWorkflow(currentProject.id)
-      .then((res) => {
-        if (!active) return;
+    Promise.all(
+      effectiveProjectIds.map(async (pid) => ({
+        pid,
+        res: await workflowService.getWorkflow(pid).catch(() => null),
+      })),
+    ).then((results) => {
+      if (!active) return;
+      const merged: Array<{ id: string; name: string; category?: string }> = [];
+      const seenIds = new Set<string>();
+      results.forEach(({ pid, res }) => {
         const list: any[] = (res?.data?.statuses as any[]) || [];
-        setStatuses(list.map((s: any) => ({ id: String(s.id), name: s.name })));
+        const pKey = projectKeyMap.get(String(pid));
+        list.forEach((s: any) => {
+          const id = String(s.id);
+          if (seenIds.has(id)) return;
+          seenIds.add(id);
+          const name = isMulti && pKey ? `${s.name} (${pKey})` : s.name;
+          merged.push({ id, name, category: s.category });
+        });
+      });
+      setStatuses(merged);
+    });
+
+    searchService
+      .getAvailableLabels(effectiveProjectIds)
+      .then((list) => {
+        if (active) setAvailableLabels(list);
       })
       .catch(() => {
-        if (active) setStatuses([]);
+        if (active) setAvailableLabels([]);
       });
+
     return () => {
       active = false;
     };
-  }, [currentProject]);
+  }, [effectiveProjectKey, projects]);
+
+  const mergedPanelLabels = useMemo(() => {
+    const set = new Set<string>(availableLabels);
+    issues.forEach((i) => (i.labels || []).forEach((lbl) => lbl && set.add(lbl)));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [availableLabels, issues]);
 
   // Kiểm tra xem tiêu chí hiện tại có bị sửa khác so với bộ lọc đã lưu hay không
   const isFilterModified = useMemo(() => {
     if (!activeSavedFilter) return false;
-    const f = activeSavedFilter.filters || {};
+    const f = (activeSavedFilter.filters || {}) as Record<string, any>;
     const norm = (arr?: any[]) => (arr || []).map(String).sort().join(',');
+    if (norm(criteria.projectIds) !== norm(f.projectIds || f.projectId ? (Array.isArray(f.projectIds) ? f.projectIds : [f.projectId]) : [])) return true;
     if ((criteria.keyword || '') !== (f.keyword || '')) return true;
-    if (norm(criteria.types) !== norm(f.types || (f as any).type)) return true;
-    if (norm(criteria.statusIds) !== norm(f.statusIds || (f as any).statuses || (f as any).status)) return true;
-    if (norm(criteria.priorities) !== norm(f.priorities || (f as any).priority)) return true;
-    if (norm(criteria.assigneeIds) !== norm(f.assigneeIds || (f as any).assignee)) return true;
+    if (norm(criteria.types) !== norm(f.types || f.type)) return true;
+    if (norm(criteria.statusIds) !== norm(f.statusIds || f.statuses || f.status)) return true;
+    if (norm(criteria.priorities) !== norm(f.priorities || f.priority)) return true;
+    if (norm(criteria.assigneeIds) !== norm(f.assigneeIds || f.assignee)) return true;
+    if (norm(criteria.reporterIds) !== norm(f.reporterIds || f.reporter)) return true;
+    if (norm(criteria.labels) !== norm(f.labels || f.label)) return true;
     if ((criteria.fromDate || '') !== (f.fromDate || '')) return true;
     if ((criteria.toDate || '') !== (f.toDate || '')) return true;
+    if ((criteria.updatedFromDate || '') !== (f.updatedFromDate || '')) return true;
+    if ((criteria.updatedToDate || '') !== (f.updatedToDate || '')) return true;
     if ((activeQuick || '') !== (f.quick || '')) return true;
     return false;
   }, [activeSavedFilter, criteria, activeQuick]);
@@ -439,13 +484,18 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   useEffect(() => {
     if (typeof window === 'undefined' || resolvingInitialFilter || hasInvalidDateRange) return;
     const params = filtersToSearchParams({
+      projectIds: criteria.projectIds,
       keyword: criteria.keyword,
       types: criteria.types,
       statusIds: criteria.statusIds,
       priorities: criteria.priorities,
       assigneeIds: criteria.assigneeIds,
+      reporterIds: criteria.reporterIds,
+      labels: criteria.labels,
       fromDate: criteria.fromDate,
       toDate: criteria.toDate,
+      updatedFromDate: criteria.updatedFromDate,
+      updatedToDate: criteria.updatedToDate,
       quick: activeQuick,
       ...(activeSavedFilter && !isFilterModified ? { filterId: activeSavedFilter.id } : {}),
     });
@@ -458,6 +508,7 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   }, [criteria, activeQuick, activeSavedFilter, isFilterModified, resolvingInitialFilter, hasInvalidDateRange]);
 
   function handleSort(field: SortField) {
+    setHasColumnSortOverride(true);
     if (sortField === field) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -474,6 +525,7 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
     setCriteria(EMPTY_CRITERIA);
     setActiveQuick('');
     setActiveSavedFilter(null);
+    setHasColumnSortOverride(false);
   }
 
   function handleClearSavedFilter() {
@@ -482,8 +534,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
   }
 
   async function handleSaveFilter(data: SaveFilterData | string) {
-    if (dateRangeError) {
-      toast.error(dateRangeError);
+    if (activeDateRangeError) {
+      toast.error(activeDateRangeError);
       return;
     }
     try {
@@ -513,8 +565,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
 
   async function handleUpdateCurrentFilter() {
     if (!activeSavedFilter) return;
-    if (dateRangeError) {
-      toast.error(dateRangeError);
+    if (activeDateRangeError) {
+      toast.error(activeDateRangeError);
       return;
     }
     try {
@@ -545,13 +597,15 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
           <AdvancedSearchPanel
             criteria={criteria}
             onChange={patchCriteria}
+            projects={projects}
             statuses={statuses}
             members={members}
+            labels={mergedPanelLabels}
             hasFilters={hasFilters}
             onClearFilters={clearFilters}
             onSaveFilter={() => {
-              if (dateRangeError) {
-                toast.error(dateRangeError);
+              if (activeDateRangeError) {
+                toast.error(activeDateRangeError);
                 return;
               }
               setShowSaveFilter(true);
@@ -689,8 +743,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
                         type="button"
                         disabled={hasInvalidDateRange}
                         onClick={() => {
-                          if (dateRangeError) {
-                            toast.error(dateRangeError);
+                          if (activeDateRangeError) {
+                            toast.error(activeDateRangeError);
                             return;
                           }
                           handleUpdateCurrentFilter();
@@ -708,8 +762,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
                         type="button"
                         disabled={hasInvalidDateRange}
                         onClick={() => {
-                          if (dateRangeError) {
-                            toast.error(dateRangeError);
+                          if (activeDateRangeError) {
+                            toast.error(activeDateRangeError);
                             return;
                           }
                           setShowSaveFilter(true);
@@ -739,21 +793,25 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
               )}
             </div>
 
-            {activeQuick && !activeSavedFilter && (
-              <div className="flex items-center gap-1.5 bg-[#FDECEC] border border-[#E53E3E]/40 text-[#E53E3E] rounded-md px-2.5 py-1 text-xs font-medium shrink-0">
-                <span>
-                  {QUICK_FILTER_LABELS[activeQuick.trim().toUpperCase()] || activeQuick}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveQuick('')}
-                  title="Bỏ bộ lọc nhanh"
-                  className="text-[#E53E3E]/80 hover:text-[#E53E3E]"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            )}
+            {activeQuick &&
+              !activeSavedFilter &&
+              !ISSUE_LIST_QUICK_FILTERS.some(
+                (q) => q.id.toUpperCase() === activeQuick.trim().toUpperCase(),
+              ) && (
+                <div className="flex items-center gap-1.5 bg-[#FDECEC] border border-[#E53E3E]/40 text-[#E53E3E] rounded-md px-2.5 py-1 text-xs font-medium shrink-0">
+                  <span>
+                    {QUICK_FILTER_LABELS[activeQuick.trim().toUpperCase()] || activeQuick}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveQuick('')}
+                    title="Bỏ bộ lọc nhanh"
+                    className="text-[#E53E3E]/80 hover:text-[#E53E3E]"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
 
             <input
               type="text"
@@ -772,13 +830,78 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
               Tổng: <strong className="text-[#1A1A1A]">{issues.length}</strong> công việc
             </span>
             {/* Xuất dữ liệu theo đúng bộ lọc đang áp dụng (UC010) */}
-            <ExportButton criteria={searchCriteria} issues={issues} projectId={currentProject?.id} />
+            <ExportButton
+              criteria={searchCriteria}
+              issues={issues}
+              projectId={criteria.projectIds.length > 0 ? undefined : currentProject?.id}
+            />
           </div>
         </div>
 
-        {dateRangeError && (
+        {/* Bộ lọc nhanh mặc định theo đặc tả UC011 */}
+        <div
+          id="issue-list-quick-filters"
+          className="px-4 py-2 sm:px-6 border-b border-[#F0F0F2] bg-[#FAF9F6] flex items-center gap-1.5 overflow-x-auto shrink-0"
+        >
+          <span className="text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider mr-1 shrink-0">
+            Lọc nhanh:
+          </span>
+          {ISSUE_LIST_QUICK_FILTERS.map((qf) => {
+            const isSelected = activeQuick.trim().toUpperCase() === qf.id.toUpperCase();
+            return (
+              <button
+                key={qf.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  const next =
+                    activeQuick.trim().toUpperCase() === qf.id ? '' : qf.id;
+                  setActiveQuick(next);
+                  if (next === 'RECENTLY_CREATED' || next === 'RECENTLY_UPDATED') {
+                    setHasColumnSortOverride(false);
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors shrink-0 ${
+                  isSelected
+                    ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                    : 'bg-white text-[#6B6B70] border-[#E5E5E7] hover:border-[#1A1A1A] hover:text-[#1A1A1A]'
+                }`}
+              >
+                {qf.label}
+              </button>
+            );
+          })}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="ml-auto text-[11px] text-[#E53E3E] hover:text-[#C53030] font-medium whitespace-nowrap pl-2 shrink-0"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
+
+        {isProjectStatusClosed(currentProject) && (
+          <div
+            id="issue-list-closed-alert"
+            className="mx-4 sm:mx-6 mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 shrink-0"
+          >
+            <Lock className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+            <div>
+              <div className="font-semibold text-amber-900">
+                Dự án đã đóng (CLOSED) - Chế độ chỉ xem
+              </div>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Dự án này hiện đã ở trạng thái Đóng (CLOSED). Danh sách công việc đang ở chế độ chỉ xem; thao tác tạo công việc mới hoặc tạo nhanh công việc con đã bị vô hiệu hóa.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {activeDateRangeError && (
           <p role="alert" className="px-6 py-2 text-xs text-[#E53E3E] bg-[#FDECEC] border-b border-[#FBD5D5]">
-            {dateRangeError}
+            {activeDateRangeError}
           </p>
         )}
 
@@ -798,7 +921,17 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
           hasFilters={hasFilters}
           onClearFilters={clearFilters}
           projectId={currentProject?.id}
+          currentProject={currentProject}
+          projects={projects}
+          currentUser={currentUser}
           members={members}
+          statuses={statuses}
+          loading={loading}
+          preserveOrder={
+            ['RECENTLY_CREATED', 'RECENTLY_UPDATED', 'RECENTLY-UPDATED'].includes(
+              activeQuick.trim().toUpperCase(),
+            ) && !hasColumnSortOverride
+          }
           onRefresh={loadIssues}
           page={paginated.page}
           pageSize={pageSize}

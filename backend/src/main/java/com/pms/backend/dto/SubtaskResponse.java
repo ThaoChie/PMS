@@ -1,5 +1,7 @@
 package com.pms.backend.dto;
 
+import com.pms.backend.enu.IssueType;
+import com.pms.backend.enu.Priority;
 import com.pms.backend.model.Issue;
 
 import java.time.LocalDate;
@@ -8,6 +10,8 @@ public class SubtaskResponse {
     private Long id;
     private String key;
     private String summary;
+    private IssueType type;
+    private Priority priority;
     private String status;
     private String statusCategory;
     private UserResponse assignee;
@@ -19,6 +23,8 @@ public class SubtaskResponse {
         res.setId(subtask.getId());
         res.setKey(subtask.getIssueKey());
         res.setSummary(subtask.getSummary());
+        res.setType(subtask.getType());
+        res.setPriority(subtask.getPriority());
         if (subtask.getStatus() != null) {
             res.setStatus(subtask.getStatus().getName());
             res.setStatusCategory(
@@ -41,6 +47,12 @@ public class SubtaskResponse {
 
     public String getSummary() { return summary; }
     public void setSummary(String summary) { this.summary = summary; }
+
+    public IssueType getType() { return type; }
+    public void setType(IssueType type) { this.type = type; }
+
+    public Priority getPriority() { return priority; }
+    public void setPriority(Priority priority) { this.priority = priority; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

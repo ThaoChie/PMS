@@ -230,4 +230,71 @@ public class FilterDigestJobTest {
         verify(mailService, times(1)).sendMailSync(eq("sub@example.com"), anyString(), eq("notification"), anyMap());
         verify(subscriptionRepository, never()).delete(activeSub);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testProcessSubscription_IncludesFullProjectAndFilterLink() throws Exception {
+        com.pms.backend.config.AppProperties props = new com.pms.backend.config.AppProperties();
+        props.setFrontendUrl("https://pms-chi-self.vercel.app/");
+        FilterDigestJob jobWithProps = new FilterDigestJob(
+                subscriptionRepository, issueSearchDao, projectMemberRepository, mailService, objectMapper, props
+        );
+
+        filter.setCriteria("{\"projectIds\":[5],\"keyword\":\"Bug\"}");
+
+        Project project = new Project();
+        project.setId(5L);
+        when(projectMemberRepository.findByUserId(1L)).thenReturn(List.of(new ProjectMember(project, subscriber, null)));
+        when(issueSearchDao.searchIssues(any(), eq(List.of(5L)), eq(1L), any())).thenReturn(List.of());
+
+        jobWithProps.processSubscription(subscription, LocalDateTime.of(2026, 12, 4, 12, 0));
+
+        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> modelCaptor =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(mailService).sendMailSync(
+                eq("sub@example.com"),
+                anyString(),
+                eq("notification"),
+                modelCaptor.capture()
+        );
+        assertEquals("https://pms-chi-self.vercel.app/projects/5/issues?filterId=10", modelCaptor.getValue().get("link"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testProcessSubscription_WithoutProjectId_UsesIssuesPathWithFilterId() throws Exception {
+        com.pms.backend.config.AppProperties props = new com.pms.backend.config.AppProperties();
+        props.setFrontendUrl("https://pms-chi-self.vercel.app");
+        FilterDigestJob jobWithProps = new FilterDigestJob(
+                subscriptionRepository, issueSearchDao, projectMemberRepository, mailService, objectMapper, props
+        );
+
+        filter.setCriteria("{\"keyword\":\"Bug\"}");
+        when(projectMemberRepository.findByUserId(1L)).thenReturn(List.of());
+        when(issueSearchDao.searchIssues(any(), eq(List.of()), eq(1L), any())).thenReturn(List.of());
+
+        jobWithProps.processSubscription(subscription, LocalDateTime.of(2026, 12, 4, 12, 0));
+
+        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> modelCaptor =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(mailService).sendMailSync(
+                eq("sub@example.com"),
+                anyString(),
+                eq("notification"),
+                modelCaptor.capture()
+        );
+        assertEquals("https://pms-chi-self.vercel.app/issues?filterId=10", modelCaptor.getValue().get("link"));
+    }
+
+    @Test
+    void testProcessSubscription_WhenUserRemovedFromFilterProject_RevokesSubscription() {
+        filter.setCriteria("{\"projectIds\":[5]}");
+        // User is no longer a member of project 5
+        when(projectMemberRepository.findByUserId(1L)).thenReturn(List.of());
+
+        filterDigestJob.processSubscription(subscription, LocalDateTime.of(2026, 12, 4, 12, 0));
+
+        verifyNoInteractions(mailService);
+        verify(subscriptionRepository, times(1)).delete(subscription);
+    }
 }

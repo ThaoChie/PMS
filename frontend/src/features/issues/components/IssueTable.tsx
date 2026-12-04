@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ChevronUp, ChevronDown, Plus, CornerDownRight, X, Loader2 } from 'lucide-react';
-import type { Issue, IssueType } from '../../../types';
+import type { Issue, IssueType, Project, User } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
 import SoftTooltip from '../../../components/common/SoftTooltip';
 import { issueService } from '../../../services/issueService';
@@ -8,33 +8,40 @@ import {
   getMissingQuickSubtaskFieldError,
   isQuickSubtaskFormValid,
 } from '../utils/createIssueValidation';
+import { canEditIssueOrCreateSubtask } from '../utils/issuePermissions';
 import { isDueDateOverdue } from '../../../utils/dateUtils';
 import { isIssueDone } from '../../dashboard/dashboardStats';
 import { paginateItems } from '../../../utils/pagination';
-import { getPriorityDisplay } from '../../../constants/enums';
+import {
+  buildStatusCategoryMap,
+  getIssueTypeDisplay,
+  getPriorityDisplay,
+  getStatusCategoryBadgeClass,
+} from '../../../constants/enums';
+import { sortIssues, type SortDir, type SortField } from '../utils/issueSort';
+import {
+  DEFAULT_COLUMN_WIDTHS,
+  computeResizedColumnWidth,
+  getTotalTableWidth,
+  loadSavedColumnWidths,
+  saveColumnWidths,
+  type IssueColumnKey,
+} from '../utils/columnResize';
 
-const STATUS_BADGE: Record<string, string> = {
-  'To Do': 'text-gray-700 bg-gray-100 border-gray-300',
-  'In Progress': 'text-blue-700 bg-blue-50 border-blue-200',
-  'Pending Approval': 'text-blue-700 bg-blue-50 border-blue-200',
-  Done: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-};
+export type { SortField, SortDir };
 
-const TYPE_BADGE: Record<string, string> = {
-  Story: 'text-[#059669] bg-[#ECFDF5]',
-  STORY: 'text-[#059669] bg-[#ECFDF5]',
-  Bug: 'text-[#E53E3E] bg-[#FDECEC]',
-  BUG: 'text-[#E53E3E] bg-[#FDECEC]',
-  Task: 'text-[#6B6B70] bg-[#F7F7F8]',
-  TASK: 'text-[#6B6B70] bg-[#F7F7F8]',
-  Epic: 'text-[#1A1A1A] bg-[#EBEBEC]',
-  EPIC: 'text-[#1A1A1A] bg-[#EBEBEC]',
-  'Sub-task': 'text-[#9B9B9F] bg-[#F7F7F8]',
-  SUB_TASK: 'text-[#9B9B9F] bg-[#F7F7F8]',
-};
+export function getIssueTableEmptyMessage(hasFilters: boolean, loading?: boolean): string {
+  if (loading) {
+    return 'Đang tải danh sách công việc...';
+  }
+  return hasFilters ? 'Không có công việc nào khớp với bộ lọc' : 'Dự án chưa có công việc nào';
+}
 
-export type SortField = 'key' | 'summary' | 'status' | 'priority' | 'dueDate';
-export type SortDir = 'asc' | 'desc';
+export function getAssigneeDisplayName(assignee?: any): string {
+  if (!assignee) return '';
+  const raw = assignee.fullName || assignee.name || assignee.email || '';
+  return String(raw).trim();
+}
 
 export function getSubtaskToggleTooltip(childCount: number, isExpanded: boolean): string {
   if (childCount > 0) {
@@ -69,10 +76,80 @@ interface IssueTableProps {
   hasFilters?: boolean;
   onClearFilters?: () => void;
   projectId?: string;
+  currentProject?: Project | null;
+  projects?: Project[];
+  currentUser?: User | null;
   members?: Array<{ id: string; name: string }>;
+  statuses?: Array<{ id: string; name: string; category?: string }>;
+  loading?: boolean;
+  preserveOrder?: boolean;
   onRefresh?: () => void;
   page?: number;
   pageSize?: number;
+}
+
+export function getChildIssues(parent: Issue, allIssues: Issue[]) {
+  const map = new Map<string, any>();
+
+  // 1. From parent.subtasks (bảo toàn đầy đủ type, priority, statusCategory thực tế kể cả khi đang lọc)
+  (parent.subtasks || []).forEach((st) => {
+    const rawAssignee = st.assignee as any;
+    map.set(st.key || String(st.id), {
+      id: String(st.id),
+      key: st.key,
+      summary: st.summary,
+      type: st.type || 'SUB_TASK',
+      status: st.status || 'To Do',
+      statusCategory: st.statusCategory,
+      assignee: rawAssignee
+        ? {
+            name: rawAssignee.fullName || rawAssignee.name || rawAssignee.email,
+            avatarUrl: rawAssignee.avatarUrl,
+            initials: rawAssignee.initials,
+          }
+        : undefined,
+      priority: st.priority || 'MEDIUM',
+      dueDate: st.dueDate,
+    });
+  });
+
+  // 2. From allIssues (matching epicId/epicLink or parentId/parentKey)
+  const isEpic = parent.type?.toUpperCase() === 'EPIC';
+  allIssues.forEach((item) => {
+    if (item.id === parent.id || item.key === parent.key) return;
+
+    const matchesParent =
+      (item.parentId && String(item.parentId) === String(parent.id)) ||
+      (item.parentKey && item.parentKey === parent.key);
+
+    const matchesEpic =
+      isEpic &&
+      ((item.epicId && String(item.epicId) === String(parent.id)) ||
+        (item.epicLink && item.epicLink === parent.key));
+
+    if (matchesParent || matchesEpic) {
+      const rawAssignee = item.assignee as any;
+      map.set(item.key || String(item.id), {
+        id: String(item.id),
+        key: item.key,
+        summary: item.summary,
+        type: item.type,
+        status: item.status,
+        statusCategory: item.statusCategory,
+        assignee: rawAssignee
+          ? {
+              name: rawAssignee.fullName || rawAssignee.name || rawAssignee.email,
+              avatarUrl: rawAssignee.avatarUrl,
+              initials: rawAssignee.initials,
+            }
+          : undefined,
+        priority: item.priority,
+        dueDate: item.dueDate,
+      });
+    }
+  });
+
+  return Array.from(map.values());
 }
 
 export default function IssueTable({
@@ -84,7 +161,13 @@ export default function IssueTable({
   hasFilters = false,
   onClearFilters,
   projectId,
+  currentProject = null,
+  projects = [],
+  currentUser = null,
   members = [],
+  statuses = [],
+  loading = false,
+  preserveOrder = false,
   onRefresh,
   page = 1,
   pageSize = 0,
@@ -97,6 +180,59 @@ export default function IssueTable({
   const [subtaskDueDate, setSubtaskDueDate] = useState('');
   const [subtaskError, setSubtaskError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [columnWidths, setColumnWidths] = useState<Record<IssueColumnKey, number>>(() =>
+    loadSavedColumnWidths(),
+  );
+  const [resizingCol, setResizingCol] = useState<IssueColumnKey | null>(null);
+  const didResizeRef = useRef(false);
+
+  function startColumnResize(colKey: IssueColumnKey, e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = columnWidths[colKey];
+    let latestWidths = columnWidths;
+    setResizingCol(colKey);
+    didResizeRef.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const nextWidth = computeResizedColumnWidth(colKey, startWidth, ev.clientX - startX);
+      latestWidths = { ...latestWidths, [colKey]: nextWidth };
+      setColumnWidths(latestWidths);
+    };
+
+    const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setResizingCol(null);
+      saveColumnWidths(latestWidths);
+      setTimeout(() => {
+        didResizeRef.current = false;
+      }, 0);
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }
+
+  function resetColumnWidth(colKey: IssueColumnKey, e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = { ...columnWidths, [colKey]: DEFAULT_COLUMN_WIDTHS[colKey] };
+    setColumnWidths(next);
+    saveColumnWidths(next);
+  }
+
+  useEffect(() => {
+    setExpandedKeys(new Set());
+    setAddingSubtaskFor(null);
+  }, [projectId]);
+
+  const statusCategoryByName = useMemo(() => buildStatusCategoryMap(statuses), [statuses]);
 
   const isQuickSubtaskValid = isQuickSubtaskFormValid({
     summary: subtaskSummary,
@@ -126,6 +262,16 @@ export default function IssueTable({
   }
 
   function startAddingSubtask(issue: Issue) {
+    if (
+      !canEditIssueOrCreateSubtask({
+        issue,
+        currentUser,
+        currentProject,
+        projects,
+      })
+    ) {
+      return;
+    }
     const key = issue.key || issue.id;
     setExpandedKeys((prev) => new Set(prev).add(key));
     setAddingSubtaskFor(key);
@@ -188,97 +334,100 @@ export default function IssueTable({
     }
   }
 
-  function getChildIssues(parent: Issue, allIssues: Issue[]) {
-    const map = new Map<string, any>();
-
-    // 1. From parent.subtasks
-    (parent.subtasks || []).forEach((st) => {
-      map.set(st.key || String(st.id), {
-        id: String(st.id),
-        key: st.key,
-        summary: st.summary,
-        type: 'Sub-task',
-        status: st.status || 'To Do',
-        assignee: st.assignee
-          ? {
-              name: st.assignee.name || st.assignee.email,
-              avatarUrl: st.assignee.avatarUrl,
-              initials: st.assignee.initials,
-            }
-          : undefined,
-        priority: 'Medium',
-        dueDate: st.dueDate,
-      });
-    });
-
-    // 2. From allIssues (matching epicId/epicLink or parentId/parentKey)
-    const isEpic = parent.type?.toUpperCase() === 'EPIC';
-    allIssues.forEach((item) => {
-      if (item.id === parent.id || item.key === parent.key) return;
-
-      const matchesParent =
-        (item.parentId && String(item.parentId) === String(parent.id)) ||
-        (item.parentKey && item.parentKey === parent.key);
-
-      const matchesEpic =
-        isEpic &&
-        ((item.epicId && String(item.epicId) === String(parent.id)) ||
-          (item.epicLink && item.epicLink === parent.key));
-
-      if (matchesParent || matchesEpic) {
-        map.set(item.key || String(item.id), {
-          id: String(item.id),
-          key: item.key,
-          summary: item.summary,
-          type: item.type,
-          status: item.status,
-          statusCategory: item.statusCategory,
-          assignee: item.assignee
-            ? {
-                name: item.assignee.name || item.assignee.email,
-                avatarUrl: item.assignee.avatarUrl,
-                initials: item.assignee.initials,
-              }
-            : undefined,
-          priority: item.priority,
-          dueDate: item.dueDate,
-        });
-      }
-    });
-
-    return Array.from(map.values());
-  }
+  const renderAssigneeCell = (assignee?: any) => {
+    const displayName = getAssigneeDisplayName(assignee);
+    if (!assignee || !displayName) {
+      return <span className="text-xs text-[#C5C5C8]">—</span>;
+    }
+    return (
+      <div
+        className="flex items-center gap-1.5 min-w-0"
+        title={displayName}
+      >
+        <UserAvatar
+          initials={assignee.initials || displayName[0]}
+          name={displayName}
+          avatarUrl={assignee.avatarUrl}
+          size="xs"
+        />
+        <span className="text-xs text-[#6B6B70] truncate">{displayName}</span>
+      </div>
+    );
+  };
 
   // Filter top level issues: subtasks whose parent is present in the table will be rendered nested under parent
   const topLevelIssues = filterTopLevelIssues(issues);
+  const orderedIssues = useMemo(
+    () => (preserveOrder ? topLevelIssues : sortIssues(topLevelIssues, sortField, sortDir)),
+    [topLevelIssues, preserveOrder, sortField, sortDir],
+  );
   const visibleIssues =
-    pageSize > 0 ? paginateItems(topLevelIssues, page, pageSize).items : topLevelIssues;
+    pageSize > 0 ? paginateItems(orderedIssues, page, pageSize).items : orderedIssues;
+
+  const columns: ReadonlyArray<{
+    id: IssueColumnKey;
+    field: SortField | null;
+    label: string;
+    alignRight?: boolean;
+  }> = [
+    { id: 'key', field: 'key', label: 'Mã' },
+    { id: 'summary', field: 'summary', label: 'Tóm tắt nội dung' },
+    { id: 'type', field: null, label: 'Loại' },
+    { id: 'status', field: 'status', label: 'Trạng thái' },
+    { id: 'assignee', field: null, label: 'Người thực hiện' },
+    { id: 'priority', field: 'priority', label: 'Ưu tiên' },
+    { id: 'dueDate', field: 'dueDate', label: 'Hạn chót' },
+    { id: 'actions', field: null, label: '', alignRight: true },
+  ];
+  const totalTableWidth = getTotalTableWidth(columnWidths);
 
   return (
-    <div className="flex-1 overflow-x-auto overflow-y-auto bg-white">
-      <table className="w-full min-w-[760px]">
+    <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto bg-white epms-table-scroll">
+      <table
+        style={{ width: `${totalTableWidth}px`, minWidth: '100%', tableLayout: 'fixed' }}
+      >
+        <colgroup>
+          {columns.map((col) => (
+            <col key={col.id} style={{ width: `${columnWidths[col.id]}px` }} />
+          ))}
+        </colgroup>
         <thead className="sticky top-0 bg-[#F7F7F8] border-b border-[#E5E5E7] z-10">
           <tr>
-            {[
-              { field: 'key' as SortField, label: 'Mã', w: 'w-28' },
-              { field: 'summary' as SortField, label: 'Tóm tắt nội dung', w: 'w-auto' },
-              { field: null, label: 'Loại', w: 'w-24' },
-              { field: 'status' as SortField, label: 'Trạng thái', w: 'w-36' },
-              { field: null, label: 'Người thực hiện', w: 'w-32' },
-              { field: 'priority' as SortField, label: 'Ưu tiên', w: 'w-24' },
-              { field: 'dueDate' as SortField, label: 'Hạn chót', w: 'w-28' },
-              { field: null, label: '', w: 'w-28 text-right' },
-            ].map((col, idx) => (
+            {columns.map((col) => (
               <th
-                key={col.label || `action-col-${idx}`}
-                className={`${col.w} px-4 py-2.5 text-left text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider ${
-                  col.field ? 'cursor-pointer hover:text-[#6B6B70] select-none' : ''
-                }`}
-                onClick={() => col.field && onSort(col.field)}
+                key={col.id}
+                style={{ width: `${columnWidths[col.id]}px` }}
+                className={`relative px-4 py-2.5 text-left text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider select-none ${
+                  col.alignRight ? 'text-right' : ''
+                } ${col.field ? 'cursor-pointer hover:text-[#6B6B70]' : ''}`}
+                onClick={() => {
+                  if (didResizeRef.current) return;
+                  if (col.field) onSort(col.field);
+                }}
               >
-                <div className="flex items-center gap-1">
-                  {col.label}
+                <div className="flex items-center gap-1 pr-2 overflow-hidden">
+                  <span className="truncate">{col.label}</span>
                   {col.field && <SortIcon field={col.field} />}
+                </div>
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label={`Thay đổi độ rộng cột ${col.label || col.id}`}
+                  title="Kéo để thay đổi độ rộng cột (nhấp đúp để đặt lại)"
+                  onMouseDown={(e) => startColumnResize(col.id, e)}
+                  onDoubleClick={(e) => resetColumnWidth(col.id, e)}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute top-0 right-0 h-full w-2 cursor-col-resize group/resizer flex items-center justify-center ${
+                    resizingCol === col.id ? 'bg-[#E53E3E]/15' : 'hover:bg-[#E5E5E7]/70'
+                  }`}
+                >
+                  <span
+                    className={`w-[2px] h-4 rounded-full transition-colors ${
+                      resizingCol === col.id
+                        ? 'bg-[#E53E3E]'
+                        : 'bg-[#E5E5E7] group-hover/resizer:bg-[#9B9B9F]'
+                    }`}
+                  />
                 </div>
               </th>
             ))}
@@ -288,8 +437,10 @@ export default function IssueTable({
           {visibleIssues.length === 0 ? (
             <tr>
               <td colSpan={8} className="py-16 text-center">
-                <p className="text-sm text-[#6B6B70]">Không có công việc nào khớp với bộ lọc</p>
-                {hasFilters && onClearFilters && (
+                <p className="text-sm text-[#6B6B70]">
+                  {getIssueTableEmptyMessage(hasFilters, loading)}
+                </p>
+                {!loading && hasFilters && onClearFilters && (
                   <button
                     type="button"
                     onClick={onClearFilters}
@@ -314,6 +465,13 @@ export default function IssueTable({
                 issue.type === 'Bug';
               const children = getChildIssues(issue, issues);
               const isExpanded = expandedKeys.has(issueKey);
+              const canEditRow = canEditIssueOrCreateSubtask({
+                issue,
+                currentUser,
+                currentProject,
+                projects,
+              });
+              const canQuickAdd = canHaveSubtasks && canEditRow;
               const canExpand = canHaveSubtasks || children.length > 0 || addingSubtaskFor === issueKey;
 
               return (
@@ -328,47 +486,43 @@ export default function IssueTable({
                         {issue.key}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs text-[#1A1A1A] group-hover:text-[#E53E3E] transition-colors line-clamp-1">
+                    <td className="px-4 py-3 overflow-hidden" title={issue.summary}>
+                      <span className="block truncate text-xs text-[#1A1A1A] group-hover:text-[#E53E3E] transition-colors">
                         {issue.summary}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                          TYPE_BADGE[issue.type] || TYPE_BADGE['Task']
-                        }`}
-                      >
-                        {issue.type}
-                      </span>
+                    <td className="px-4 py-3 whitespace-nowrap overflow-hidden">
+                      {(() => {
+                        const typeCfg = getIssueTypeDisplay(issue.type);
+                        return (
+                          <span
+                            title={typeCfg.title}
+                            className={`inline-block whitespace-nowrap text-[10px] font-medium px-1.5 py-0.5 rounded border ${typeCfg.badgeClass}`}
+                          >
+                            {typeCfg.label}
+                          </span>
+                        );
+                      })()}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 overflow-hidden">
                       <span
-                        className={`text-[10px] font-medium px-2 py-1 rounded-full ${
-                          STATUS_BADGE[issue.status] || 'text-[#6B6B70] bg-[#F7F7F8]'
-                        }`}
+                        title={issue.status}
+                        className={`inline-block max-w-full truncate whitespace-nowrap text-[10px] font-medium px-2 py-0.5 rounded-full border ${getStatusCategoryBadgeClass(
+                          issue.status,
+                          issue.statusCategory,
+                          statusCategoryByName,
+                        )}`}
                       >
                         {issue.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      {issue.assignee ? (
-                        <div className="flex items-center gap-1.5">
-                          <UserAvatar initials={issue.assignee.initials || issue.assignee.name?.[0]} size="xs" />
-                          <span className="text-xs text-[#6B6B70] truncate">
-                            {issue.assignee.name.split(' ')[0]}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-[#C5C5C8]">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 overflow-hidden">{renderAssigneeCell(issue.assignee)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
                       {(() => {
                         const priorityCfg = getPriorityDisplay(issue.priority);
                         return (
                           <span
-                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
+                            className={`inline-block whitespace-nowrap text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
                           >
                             {priorityCfg.label}
                           </span>
@@ -396,8 +550,8 @@ export default function IssueTable({
                         className="flex items-center justify-end gap-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {/* Button 1: Quick add "+" button */}
-                        {canHaveSubtasks && (
+                        {/* Button 1: Quick add "+" button (chỉ hiện khi dự án đang mở và người dùng có quyền chỉnh sửa) */}
+                        {canQuickAdd && (
                           <SoftTooltip label="Tạo nhanh subtask / bug">
                             <button
                               type="button"
@@ -639,50 +793,46 @@ export default function IssueTable({
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-2.5 pl-8">
-                          <div className="flex items-center gap-2">
+                        <td className="px-4 py-2.5 pl-8 overflow-hidden" title={child.summary}>
+                          <div className="flex items-center gap-2 min-w-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#B0B0B5] shrink-0" />
-                            <span className="text-xs text-[#4A4A4F] group-hover:text-[#E53E3E] transition-colors line-clamp-1">
+                            <span className="text-xs text-[#4A4A4F] group-hover:text-[#E53E3E] transition-colors truncate">
                               {child.summary}
                             </span>
                           </div>
                         </td>
-                        <td className="px-4 py-2.5">
-                          <span
-                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                              TYPE_BADGE[child.type] || TYPE_BADGE['Sub-task']
-                            }`}
-                          >
-                            {child.type}
-                          </span>
+                        <td className="px-4 py-2.5 whitespace-nowrap overflow-hidden">
+                          {(() => {
+                            const typeCfg = getIssueTypeDisplay(child.type);
+                            return (
+                              <span
+                                title={typeCfg.title}
+                                className={`inline-block whitespace-nowrap text-[10px] font-medium px-1.5 py-0.5 rounded border ${typeCfg.badgeClass}`}
+                              >
+                                {typeCfg.label}
+                              </span>
+                            );
+                          })()}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 overflow-hidden">
                           <span
-                            className={`text-[10px] font-medium px-2 py-1 rounded-full ${
-                              STATUS_BADGE[child.status] || 'text-[#6B6B70] bg-[#F7F7F8]'
-                            }`}
+                            title={child.status}
+                            className={`inline-block max-w-full truncate whitespace-nowrap text-[10px] font-medium px-2 py-0.5 rounded-full border ${getStatusCategoryBadgeClass(
+                              child.status,
+                              child.statusCategory,
+                              statusCategoryByName,
+                            )}`}
                           >
                             {child.status}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5">
-                          {child.assignee ? (
-                            <div className="flex items-center gap-1.5">
-                              <UserAvatar initials={child.assignee.initials || child.assignee.name?.[0]} size="xs" />
-                              <span className="text-xs text-[#6B6B70] truncate">
-                                {child.assignee.name.split(' ')[0]}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-[#C5C5C8]">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 overflow-hidden">{renderAssigneeCell(child.assignee)}</td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
                           {(() => {
                             const priorityCfg = getPriorityDisplay(child.priority);
                             return (
                               <span
-                                className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
+                                className={`inline-block whitespace-nowrap text-[10px] font-medium px-1.5 py-0.5 rounded border ${priorityCfg.badgeClass}`}
                               >
                                 {priorityCfg.label}
                               </span>
@@ -706,7 +856,7 @@ export default function IssueTable({
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
                           <span className="text-[10px] text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity pr-1">
-                            {child.type}
+                            {getIssueTypeDisplay(child.type).label}
                           </span>
                         </td>
                       </tr>
@@ -718,18 +868,24 @@ export default function IssueTable({
                       <td colSpan={8} className="px-8 py-2.5 text-xs text-[#9B9B9F] italic">
                         <div className="flex items-center gap-2">
                           <CornerDownRight className="w-3.5 h-3.5 text-[#C5C5C8]" />
-                          <span>Chưa có công việc con nào. Nhấn nút</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              startAddingSubtask(issue);
-                            }}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[#1A1A1A] bg-[#EBEBEC] hover:bg-[#DCDCE0] rounded transition-colors"
-                          >
-                            <Plus className="w-3 h-3" /> Tạo nhanh
-                          </button>
-                          <span>để thêm mới.</span>
+                          {canQuickAdd ? (
+                            <>
+                              <span>Chưa có công việc con nào. Nhấn nút</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startAddingSubtask(issue);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[#1A1A1A] bg-[#EBEBEC] hover:bg-[#DCDCE0] rounded transition-colors"
+                              >
+                                <Plus className="w-3 h-3" /> Tạo nhanh
+                              </button>
+                              <span>để thêm mới.</span>
+                            </>
+                          ) : (
+                            <span>Chưa có công việc con nào.</span>
+                          )}
                         </div>
                       </td>
                     </tr>

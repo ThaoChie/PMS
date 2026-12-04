@@ -17,7 +17,10 @@ export default function Reports({ role }: ReportsProps) {
   const productivityFilter = useProductivityStore((s) => s.filter);
   const productivityScope = useProductivityStore((s) => s.report?.scope);
   const [activeTab, setActiveTab] = useState<'progress' | 'productivity' | 'bugs'>('progress');
-  const canExportProductivity = role !== 'member' && productivityScope !== 'PROJECT_SUMMARY';
+  const effectiveRole = (currentProject?.myRole || role || '').toLowerCase();
+  const isPmOrAdmin = effectiveRole === 'pm' || effectiveRole === 'admin';
+  const canAccessBugReport = isPmOrAdmin || effectiveRole === 'qa';
+  const canExportProductivity = isPmOrAdmin && productivityScope !== 'PROJECT_SUMMARY';
 
   // Date range state (default 30 days)
   const [rangeDays, setRangeDays] = useState<number>(30);
@@ -45,7 +48,11 @@ export default function Reports({ role }: ReportsProps) {
                 : 'Tiến độ và hiệu suất công việc trong dự án'}
             </p>
           </div>
-          {currentProject && (activeTab !== 'productivity' || canExportProductivity) && (
+          {currentProject && (
+            (activeTab === 'bugs' && canAccessBugReport) ||
+            (activeTab === 'productivity' && canExportProductivity) ||
+            activeTab === 'progress'
+          ) && (
             <div className="shrink-0 relative z-30">
               {activeTab === 'bugs' ? (
                 // Tab Báo cáo lỗi: xuất đúng nội dung báo cáo lỗi, không dùng chung với tab Tiến độ
@@ -157,7 +164,7 @@ export default function Reports({ role }: ReportsProps) {
 
             {activeTab === 'progress' && <ProgressTab from={from} to={to} metric={metric} />}
             {activeTab === 'productivity' && <ProductivityTab role={role} from={from} to={to} />}
-            {activeTab === 'bugs' && <BugReportTab from={from} to={to} />}
+            {activeTab === 'bugs' && <BugReportTab role={role} from={from} to={to} />}
           </>
         )}
       </div>

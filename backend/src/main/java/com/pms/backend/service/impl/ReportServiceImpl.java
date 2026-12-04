@@ -85,11 +85,18 @@ public class ReportServiceImpl implements IReportService {
 
     @Override
     public ProductivityReportResponse getProductivityReport(Long projectId, ProductivityFilterRequest filter) {
-        if (!projectSecurity.isPmOrAdmin(projectId)) {
-            throw new ForbiddenException(ErrorCode.FORBIDDEN, "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền xem báo cáo năng suất");
+        boolean isPmOrAdmin = projectSecurity.isPmOrAdmin(projectId);
+        if (!isPmOrAdmin) {
+            if (!projectSecurity.isMember(projectId)) {
+                throw new ForbiddenException(ErrorCode.FORBIDDEN, "Bạn không phải thành viên của dự án này");
+            }
+            if (filter != null) {
+                filter.setMemberIds(null);
+                filter.setRoles(null);
+            }
         }
         validateFilter(projectId, filter);
-        return productivityReportHibernateDao.generateProductivityReport(projectId, filter, true);
+        return productivityReportHibernateDao.generateProductivityReport(projectId, filter, isPmOrAdmin);
     }
 
     @Override

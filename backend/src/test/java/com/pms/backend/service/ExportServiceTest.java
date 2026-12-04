@@ -394,4 +394,58 @@ public class ExportServiceTest {
         });
         assertEquals(ErrorCode.EXPORT_LIMIT_EXCEEDED, ex.getErrorCode());
     }
+
+    @Test
+    public void testGenerateCsvAndExcel_HaveMatching13ColumnsAndContent() throws Exception {
+        User assignee = new User();
+        assignee.setFullName("Nguyen Van A");
+        User reporter = new User();
+        reporter.setFullName("Tran Thi B");
+        com.pms.backend.model.WorkflowStatus status = new com.pms.backend.model.WorkflowStatus();
+        status.setName("In Progress");
+
+        Issue issue = new Issue();
+        issue.setIssueKey("PROJ-42");
+        issue.setSummary("Fix CSV and XLSX parity");
+        issue.setType(com.pms.backend.enu.IssueType.BUG);
+        issue.setStatus(status);
+        issue.setAssignee(assignee);
+        issue.setReporter(reporter);
+        issue.setPriority(com.pms.backend.enu.Priority.HIGHEST);
+        issue.setDueDate(LocalDate.of(2026, 12, 15));
+        issue.setOriginalEstimateMin(120);
+        issue.setRemainingEstimateMin(60);
+        issue.setTimeSpentMin(60);
+        ReflectionTestUtils.setField(issue, "createdAt", java.time.LocalDateTime.of(2026, 12, 1, 9, 30));
+        ReflectionTestUtils.setField(issue, "updatedAt", java.time.LocalDateTime.of(2026, 12, 2, 14, 15));
+
+        byte[] csvBytes = exportService.generateCsv(List.of(issue));
+        byte[] xlsxBytes = exportService.generateExcel(List.of(issue));
+
+        String csv = new String(csvBytes, StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("\uFEFF"));
+        String[] lines = csv.substring(1).trim().split("\n");
+        assertEquals(2, lines.length);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsxBytes))) {
+            Sheet sheet = wb.getSheet("Issues");
+            assertNotNull(sheet);
+            assertEquals(13, sheet.getRow(0).getPhysicalNumberOfCells());
+            assertEquals(13, sheet.getRow(1).getPhysicalNumberOfCells());
+
+            for (int col = 0; col < 13; col++) {
+                String expectedHeader = ExportServiceImpl.HEADERS[col];
+                String xlsxHeader = sheet.getRow(0).getCell(col).getStringCellValue();
+                assertEquals(expectedHeader, xlsxHeader);
+                assertTrue(lines[0].contains("\"" + expectedHeader + "\""));
+
+                String xlsxVal = sheet.getRow(1).getCell(col).getStringCellValue();
+                assertTrue(lines[1].contains("\"" + xlsxVal + "\""), "CSV missing XLSX col " + col + ": " + xlsxVal);
+            }
+            assertEquals("PROJ-42", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("Nguyen Van A", sheet.getRow(1).getCell(4).getStringCellValue());
+            assertEquals("2026-12-01 09:30", sheet.getRow(1).getCell(11).getStringCellValue());
+            assertEquals("2026-12-02 14:15", sheet.getRow(1).getCell(12).getStringCellValue());
+        }
+    }
 }

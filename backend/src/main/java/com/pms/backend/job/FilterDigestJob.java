@@ -1,6 +1,7 @@
 package com.pms.backend.job;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pms.backend.config.AppProperties;
 import com.pms.backend.dao.FilterSubscriptionRepository;
 import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.dto.IssueSearchRequest;
@@ -14,6 +15,7 @@ import com.pms.backend.service.interfaces.IMailService;
 import com.pms.backend.util.DigestScheduleHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +30,7 @@ import java.util.stream.Collectors;
 public class FilterDigestJob {
 
     private static final Logger log = LoggerFactory.getLogger(FilterDigestJob.class);
+    private static final String DEFAULT_FRONTEND_URL = "https://pms-chi-self.vercel.app";
     public static final int MAX_RETRIES = 5;
 
     private final FilterSubscriptionRepository subscriptionRepository;
@@ -35,24 +38,36 @@ public class FilterDigestJob {
     private final ProjectMemberRepository projectMemberRepository;
     private final IMailService mailService;
     private final ObjectMapper objectMapper;
+    private final AppProperties appProperties;
 
     public FilterDigestJob(FilterSubscriptionRepository subscriptionRepository,
                            IssueSearchDao issueSearchDao,
                            ProjectMemberRepository projectMemberRepository,
                            IMailService mailService,
                            ObjectMapper objectMapper) {
+        this(subscriptionRepository, issueSearchDao, projectMemberRepository, mailService, objectMapper, null);
+    }
+
+    @Autowired
+    public FilterDigestJob(FilterSubscriptionRepository subscriptionRepository,
+                           IssueSearchDao issueSearchDao,
+                           ProjectMemberRepository projectMemberRepository,
+                           IMailService mailService,
+                           ObjectMapper objectMapper,
+                           AppProperties appProperties) {
         this.subscriptionRepository = subscriptionRepository;
         this.issueSearchDao = issueSearchDao;
         this.projectMemberRepository = projectMemberRepository;
         this.mailService = mailService;
         this.objectMapper = objectMapper;
+        this.appProperties = appProperties;
     }
 
-    @Scheduled(cron = "${app.digest.cron:0 0 * * * *}") // Runs hourly by default
+    @Scheduled(cron = "${app.digest.cron:0 * * * * *}") // Check every minute so timer jitter or cold-starts never slip by an hour
     @Transactional
     public void executeDueSubscriptions() {
         LocalDateTime now = LocalDateTime.now();
-        List<FilterSubscription> dueSubs = subscriptionRepository.findDueSubscriptions(now);
+        List<FilterSubscription> dueSubs = subscriptionRepository.findDueSubscriptions(now.plusSeconds(10));
 
         if (dueSubs.isEmpty()) {
             return;
@@ -99,6 +114,15 @@ public class FilterDigestJob {
             }
         }
 
+        List<Long> requiredProjectIds = searchReq.getProjectIds();
+        if (requiredProjectIds != null && !requiredProjectIds.isEmpty()
+                && !accessibleProjectIds.containsAll(requiredProjectIds)) {
+            log.info("Revoking digest subscription ID {} because user ID {} no longer has access to project(s) {}",
+                    sub.getId(), user.getId(), requiredProjectIds);
+            subscriptionRepository.delete(sub);
+            return;
+        }
+
         List<Issue> issues = issueSearchDao.searchIssues(searchReq, accessibleProjectIds, user.getId(), null);
 
         // Format message
@@ -117,6 +141,8 @@ public class FilterDigestJob {
             summaryBuilder.append("\n... và ").append(issues.size() - displayLimit).append(" công việc khác.");
         }
 
+        String digestLink = buildDigestLink(filter, searchReq);
+
         // Send digest email synchronously so transient failures trigger retry on the next scan
         try {
             mailService.sendMailSync(
@@ -127,7 +153,7 @@ public class FilterDigestJob {
                             "recipientName", user.getFullName(),
                             "title", "Cập nhật định kỳ: " + sub.getFilter().getName(),
                             "message", summaryBuilder.toString(),
-                            "link", "/issues"
+                            "link", digestLink
                     )
             );
             sub.setRetryCount(0);
@@ -153,6 +179,29 @@ public class FilterDigestJob {
                         sub.getId(), MAX_RETRIES, ex.getMessage(), ex);
             }
         }
+    }
+
+    /**
+     * Builds the full frontend URL to open the issue list with the subscribed saved filter applied.
+     */
+    String buildDigestLink(SavedFilter filter, IssueSearchRequest searchReq) {
+        String frontendBase = (appProperties != null && appProperties.getFrontendUrl() != null
+                && !appProperties.getFrontendUrl().isBlank())
+                ? appProperties.getFrontendUrl().replaceAll("/+$", "")
+                : DEFAULT_FRONTEND_URL;
+
+        Long projectId = (searchReq != null && searchReq.getProjectIds() != null && !searchReq.getProjectIds().isEmpty())
+                ? searchReq.getProjectIds().get(0)
+                : null;
+
+        String path = (projectId != null)
+                ? "/projects/" + projectId + "/issues"
+                : "/issues";
+
+        if (filter != null && filter.getId() != null) {
+            return frontendBase + path + "?filterId=" + filter.getId();
+        }
+        return frontendBase + path;
     }
 
     /**
