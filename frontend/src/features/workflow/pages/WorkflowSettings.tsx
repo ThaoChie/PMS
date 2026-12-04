@@ -91,7 +91,7 @@ export default function WorkflowSettings() {
   const { currentProject, myProjectRole } = useProjectStore();
   const { user, role: globalRole } = useAuthStore();
 
-  const { isReadOnly, isProjectClosed, isPmOrAdmin, effectiveRole } = computeWorkflowPermissions(
+  const { isReadOnly, isProjectClosed, isPmOrAdmin, effectiveRole, isLoading: permissionLoading } = computeWorkflowPermissions(
     currentProject,
     user,
     globalRole,
@@ -439,7 +439,7 @@ export default function WorkflowSettings() {
                   <Lock className="w-3 h-3 text-amber-700" />
                   Dự án đã đóng (Chỉ xem)
                 </span>
-              ) : !isPmOrAdmin ? (
+              ) : !isPmOrAdmin && !permissionLoading ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-300">
                   <Lock className="w-3 h-3 text-gray-600" />
                   Chế độ chỉ xem
@@ -458,7 +458,9 @@ export default function WorkflowSettings() {
               disabled={isReadOnly || saving}
               onClick={handleSaveWorkflow}
               title={
-                isProjectClosed
+                permissionLoading
+                  ? 'Đang tải thông tin dự án và quyền của bạn…'
+                  : isProjectClosed
                   ? 'Dự án đã đóng (CLOSED), không thể lưu thay đổi'
                   : !isPmOrAdmin
                   ? 'Bạn không có quyền Quản lý dự án (PM) để chỉnh sửa quy trình'
@@ -471,7 +473,9 @@ export default function WorkflowSettings() {
               }`}
             >
               {isReadOnly ? <Lock className="w-4 h-4 text-[#8E8E93]" /> : <Save className="w-4 h-4" />}
-              <span>{saving ? 'Đang lưu…' : isReadOnly ? 'Chế độ chỉ xem' : 'Lưu thay đổi'}</span>
+              <span>
+                {saving ? 'Đang lưu…' : permissionLoading ? 'Đang tải…' : isReadOnly ? 'Chế độ chỉ xem' : 'Lưu thay đổi'}
+              </span>
             </button>
           </div>
         </div>
@@ -490,7 +494,7 @@ export default function WorkflowSettings() {
         )}
 
         {/* Non-PM/Admin Read-only Alert */}
-        {!isProjectClosed && !isPmOrAdmin && (
+        {!isProjectClosed && !isPmOrAdmin && !permissionLoading && (
           <div id="workflow-readonly-alert" className="mb-4 p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-start gap-2.5 text-xs text-blue-900 shadow-xs">
             <Shield className="w-4 h-4 shrink-0 text-blue-600 mt-0.5" />
             <div>

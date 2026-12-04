@@ -5,6 +5,8 @@ export interface WorkflowPermissionResult {
   isProjectClosed: boolean;
   isPmOrAdmin: boolean;
   effectiveRole: string;
+  /** Chưa xác định được dự án / người dùng -> đang tải, chưa biết quyền thật */
+  isLoading: boolean;
 }
 
 export function computeWorkflowPermissions(
@@ -13,6 +15,13 @@ export function computeWorkflowPermissions(
   globalRole: string = '',
   myProjectRole: string = '',
 ): WorkflowPermissionResult {
+  // BUG-36: khi vừa F5, dự án / người dùng chưa tải xong. Lúc này myProjectRole còn là giá trị
+  // mặc định 'pm' của projectStore -> từng mở nhầm nút "Lưu thay đổi" cho Member / dự án đã đóng.
+  // Chưa chắc chắn quyền thì mặc định AN TOÀN: khóa chỉ-xem, chỉ mở khi đã xác nhận là PM/Admin.
+  if (!currentProject || !user) {
+    return { isReadOnly: true, isProjectClosed: false, isPmOrAdmin: false, effectiveRole: '', isLoading: true };
+  }
+
   const isProjectClosed = Boolean(
     currentProject?.status === 'Closed' || (currentProject as any)?.status === 'CLOSED'
   );
@@ -38,5 +47,6 @@ export function computeWorkflowPermissions(
     isProjectClosed,
     isPmOrAdmin,
     effectiveRole,
+    isLoading: false,
   };
 }
