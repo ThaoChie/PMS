@@ -6,11 +6,13 @@ import type { Role, ProjectMember } from '../../types';
 import { useProjectStore } from '../../store/projectStore';
 import { useProductivityStore } from '../../store/productivityStore';
 import { memberService } from '../../services/memberService';
+import { workflowService } from '../../services/workflowService';
 import { CustomTooltip } from './ProgressTab';
 import { MESSAGES } from '../../constants/messages';
 import { ISSUE_TYPE_OPTIONS } from '../../constants/enums';
 import IssueTypeIcon from '../../components/common/IssueTypeIcon';
 import PriorityTag from '../../components/common/PriorityTag';
+import { getLocalTodayKey } from '../../utils/dateUtils';
 
 interface ProductivityTabProps {
   role: Role;
@@ -21,11 +23,12 @@ interface ProductivityTabProps {
 const ROLE_OPTIONS = [
   { value: 'PM', label: 'Quản lý dự án (PM)' },
   { value: 'DEVELOPER', label: 'Lập trình viên (Developer)' },
-  { value: 'QA', label: 'Kiểm thử (QA/Tester)' },
-  { value: 'ADMIN', label: 'Quản trị viên (Admin)' },
+  { value: 'QA', label: 'Kiểm thử viên (QA/Tester)' },
+  { value: 'MEMBER', label: 'Thành viên (Member)' },
+  { value: 'VIEWER', label: 'Người xem (Viewer)' },
 ];
 
-const STATUS_OPTIONS = [
+const DEFAULT_STATUS_OPTIONS = [
   { value: 'To Do', label: 'To Do' },
   { value: 'In Progress', label: 'In Progress' },
   { value: 'Pending Approval', label: 'Pending Approval' },
@@ -50,13 +53,15 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
   } = useProductivityStore();
 
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
+  const [statusOptions, setStatusOptions] = useState<Array<{ value: string; label: string }>>(DEFAULT_STATUS_OPTIONS);
   const [drawerTab, setDrawerTab] = useState<'issues' | 'worklogs'>('issues');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<'members' | 'roles' | 'types' | 'statuses' | null>(null);
   const [memberSearchTerm, setMemberSearchTerm] = useState('');
   const filterPanelRef = useRef<HTMLDivElement>(null);
+  const prevProjectIdRef = useRef<string | number | null>(currentProject?.id ?? null);
 
-  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const today = useMemo(() => getLocalTodayKey(), []);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -81,7 +86,7 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
   const effectiveRole = (currentProject?.myRole || role || '').toLowerCase();
   const isPmOrAdmin = effectiveRole === 'pm' || effectiveRole === 'admin';
 
-  // Load project members for filter dropdown (PM/Admin only)
+  // Load project members & workflow statuses for filter dropdowns (PM/Admin only)
   useEffect(() => {
     if (currentProject?.id && isPmOrAdmin) {
       memberService.getMembers(String(currentProject.id))
@@ -91,16 +96,47 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
           setProjectMembers(list);
         })
         .catch(() => setProjectMembers([]));
+
+      workflowService.getWorkflow(String(currentProject.id))
+        .then((res: any) => {
+          const statuses = res?.data?.statuses || [];
+          if (Array.isArray(statuses) && statuses.length > 0) {
+            const seen = new Set<string>();
+            const mapped: Array<{ value: string; label: string }> = [];
+            statuses.forEach((st: any) => {
+              const name = String(st?.name || '').trim();
+              if (name && !seen.has(name.toLowerCase())) {
+                seen.add(name.toLowerCase());
+                mapped.push({ value: name, label: name });
+              }
+            });
+            if (mapped.length > 0) {
+              setStatusOptions(mapped);
+              return;
+            }
+          }
+          setStatusOptions(DEFAULT_STATUS_OPTIONS);
+        })
+        .catch(() => setStatusOptions(DEFAULT_STATUS_OPTIONS));
     } else {
       setProjectMembers([]);
+      setStatusOptions(DEFAULT_STATUS_OPTIONS);
     }
   }, [currentProject?.id, isPmOrAdmin]);
 
-  // Fetch report on project or filter change
+  // Reset filters when switching projects, and fetch report
   useEffect(() => {
-    if (currentProject?.id) {
-      fetchReport(Number(currentProject.id));
+    if (!currentProject?.id) return;
+    if (prevProjectIdRef.current !== null && String(prevProjectIdRef.current) !== String(currentProject.id)) {
+      prevProjectIdRef.current = currentProject.id;
+      setOpenDropdown(null);
+      setMemberSearchTerm('');
+      resetFilter(propFrom, propTo);
+      setTimeout(() => fetchReport(Number(currentProject.id)), 0);
+      return;
     }
+    prevProjectIdRef.current = currentProject.id;
+    fetchReport(Number(currentProject.id));
   }, [currentProject?.id, filter.from, filter.to, filter.sort, filter.overdueOnly]);
 
   // Combined list of all unique project members (deduplicated by actual userId)
@@ -638,11 +674,11 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
                 {openDropdown === 'statuses' && (
                   <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-40 bg-white border border-[#E5E5E7] rounded-xl shadow-xl p-2.5 space-y-2 min-w-[240px] w-full">
                     <div className="flex items-center justify-between text-[11px] px-1 text-[#6B6B70] border-b border-[#F0F0F1] pb-1.5">
-                      <span>{STATUS_OPTIONS.length} trạng thái</span>
+                      <span>{statusOptions.length} trạng thái</span>
                       <div className="space-x-2">
                         <button
                           type="button"
-                          onClick={() => setFilter({ statuses: STATUS_OPTIONS.map((s) => s.value) })}
+                          onClick={() => setFilter({ statuses: statusOptions.map((s) => s.value) })}
                           className="text-[#1A1A1A] hover:underline font-medium"
                         >
                           Chọn tất cả
@@ -657,7 +693,7 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
                       </div>
                     </div>
                     <div className="max-h-52 overflow-y-auto space-y-0.5">
-                      {STATUS_OPTIONS.map((s) => {
+                      {statusOptions.map((s) => {
                         const isChecked = (filter.statuses || []).includes(s.value);
                         return (
                           <label

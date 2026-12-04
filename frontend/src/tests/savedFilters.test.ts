@@ -126,6 +126,6 @@ describe('Saved Filters feature', () => {
     expect(formatSendHour(undefined)).toBe('08:00');
     expect(formatSendHour(14)).toBe('14:00');
     expect(describeDigestSchedule('daily', 8)).toContain('hàng ngày lúc 08:00 (giờ Việt Nam, UTC+7)');
-    expect(describeDigestSchedule('weekly', 8)).toContain('Thứ 2 hàng tuần lúc 08:00 (giờ Việt Nam, UTC+7)');
+    expect(describeDigestSchedule('weekly', 8)).toContain('chu kỳ 7 ngày) lúc 08:00 (giờ Việt Nam, UTC+7)');
   });
 });

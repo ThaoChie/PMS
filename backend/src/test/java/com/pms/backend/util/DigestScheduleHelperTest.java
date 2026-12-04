@@ -34,9 +34,9 @@ class DigestScheduleHelperTest {
                 wedNightVn,
                 vnZone
         );
-        // Must be next Monday 2026-12-07 08:00 VN (not Thursday)
-        assertEquals(DayOfWeek.MONDAY, nextWeekly.getDayOfWeek());
-        assertEquals(LocalDateTime.of(2026, 12, 7, 8, 0), nextWeekly);
+        // Must be 7 days later on Wednesday 2026-12-09 08:00 VN
+        assertEquals(DayOfWeek.WEDNESDAY, nextWeekly.getDayOfWeek());
+        assertEquals(LocalDateTime.of(2026, 12, 9, 8, 0), nextWeekly);
     }
 
     @Test
@@ -50,8 +50,8 @@ class DigestScheduleHelperTest {
         assertEquals(LocalDateTime.of(2026, 12, 3, 1, 0), nextDailyUtc);
 
         LocalDateTime nextWeeklyUtc = DigestScheduleHelper.calculateInitialNextRun("WEEKLY", 8, wedNightUtc, utc);
-        // 08:00 VN Monday 2026-12-07 = 01:00 UTC Monday 2026-12-07
-        assertEquals(LocalDateTime.of(2026, 12, 7, 1, 0), nextWeeklyUtc);
+        // 08:00 VN Wednesday 2026-12-09 = 01:00 UTC Wednesday 2026-12-09
+        assertEquals(LocalDateTime.of(2026, 12, 9, 1, 0), nextWeeklyUtc);
     }
 
     @Test

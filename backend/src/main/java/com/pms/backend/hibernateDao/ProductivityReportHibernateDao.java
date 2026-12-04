@@ -218,6 +218,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
 
         List<Predicate> wlPreds = new ArrayList<>();
         wlPreds.add(cb.equal(wlRoot.get("issue").get("project").get("id"), projectId));
+        wlPreds.add(cb.isNull(wlRoot.get("issue").get("deletedAt")));
         wlPreds.add(cb.between(wlRoot.get("workDate"), from, to));
         if (filter.getMemberIds() != null && !filter.getMemberIds().isEmpty()) {
             List<Long> validUserIds = filter.getMemberIds().stream()
@@ -742,6 +743,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
 
             wlQuery.select(wlRoot).where(
                     cb.equal(wlRoot.get("issue").get("project").get("id"), projectId),
+                    cb.isNull(wlRoot.get("issue").get("deletedAt")),
                     cb.equal(wlRoot.get("user").get("id"), userId),
                     cb.between(wlRoot.get("workDate"), from, to)
             ).orderBy(cb.desc(wlRoot.get("workDate")));
@@ -877,6 +879,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
 
         List<Predicate> wlPreds = new ArrayList<>();
         wlPreds.add(cb.equal(wlRoot.get("issue").get("project").get("id"), projectId));
+        wlPreds.add(cb.isNull(wlRoot.get("issue").get("deletedAt")));
         wlPreds.add(cb.between(wlRoot.get("workDate"), from, to));
         if (filter.getMemberIds() != null && !filter.getMemberIds().isEmpty()) {
             List<Long> validUserIds = filter.getMemberIds().stream()

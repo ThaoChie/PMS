@@ -77,9 +77,13 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
   if (!hasEnoughData || data.length === 0) {
     return (
       <div className="py-20 text-center border border-[#E5E5E7] rounded-xl p-8 bg-white">
-        <h3 className="text-sm font-semibold text-[#1A1A1A] mb-1">Chưa có đủ dữ liệu tiến độ</h3>
+        <h3 className="text-sm font-semibold text-[#1A1A1A] mb-1">
+          {metric === 'hours' ? 'Chưa có dữ liệu ước lượng giờ làm' : 'Chưa có đủ dữ liệu tiến độ'}
+        </h3>
         <p className="text-xs text-[#6B6B70] max-w-md mx-auto">
-          Dự án chưa có công việc nào trong khoảng thời gian này hoặc mới khởi tạo. Hãy tạo và cập nhật trạng thái công việc để hệ thống dựng biểu đồ Burn-down thực tế.
+          {metric === 'hours'
+            ? 'Dự án chưa có công việc nào được nhập ước lượng thời gian (giờ) trong khoảng thời gian này.'
+            : 'Dự án chưa có công việc nào trong khoảng thời gian này hoặc mới khởi tạo. Hãy tạo và cập nhật trạng thái công việc để hệ thống dựng biểu đồ Burn-down thực tế.'}
         </p>
       </div>
     );
@@ -94,6 +98,12 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
   const completionPercentage = totalScope > 0 ? Math.round((completedIssues / totalScope) * 100) : 0;
 
   const unitLabel = metric === 'hours' ? 'giờ' : 'công việc';
+  const periodLabel =
+    from && to
+      ? `Khoảng thời gian: ${from} → ${to}`
+      : from
+      ? `Từ ${from} đến hôm nay`
+      : '30 ngày gần nhất';
 
   return (
     <div>
@@ -103,7 +113,7 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
           {
             label: `Tổng phạm vi (${unitLabel})`,
             value: totalScope,
-            sub: `Khoảng thời gian ${from || '30 ngày qua'}`,
+            sub: periodLabel,
           },
           {
             label: `Đã hoàn thành`,

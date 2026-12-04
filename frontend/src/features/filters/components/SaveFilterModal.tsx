@@ -114,7 +114,7 @@ export default function SaveFilterModal({ isOpen, onClose, onSave }: SaveFilterM
                       onChange={() => setFrequency('weekly')}
                       className="text-[#E53E3E] focus:ring-[#E53E3E]"
                     />
-                    <span>Hàng tuần (Thứ 2)</span>
+                    <span>Hàng tuần (mỗi 7 ngày)</span>
                   </label>
                 </div>
                 <div className="pt-1.5">

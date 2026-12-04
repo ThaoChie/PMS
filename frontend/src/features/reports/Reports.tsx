@@ -7,6 +7,7 @@ import { ProductivityTab } from './ProductivityTab';
 import { BugReportTab } from './BugReportTab';
 import ExportButton from '../issues/components/ExportButton';
 import { reportService } from '../../services/reportService';
+import { getLocalTodayKey } from '../../utils/dateUtils';
 
 interface ReportsProps {
   role: Role;
@@ -27,10 +28,11 @@ export default function Reports({ role }: ReportsProps) {
   const [metric, setMetric] = useState<'issues' | 'hours'>('issues');
 
   const computeDates = (days: number) => {
-    const to = new Date().toISOString().split('T')[0];
-    const fromDate = new Date();
+    const now = new Date();
+    const to = getLocalTodayKey(now);
+    const fromDate = new Date(now);
     fromDate.setDate(fromDate.getDate() - days);
-    const from = fromDate.toISOString().split('T')[0];
+    const from = getLocalTodayKey(fromDate);
     return { from, to };
   };
 

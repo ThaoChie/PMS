@@ -152,4 +152,37 @@ public class ProgressReportHibernateDaoTest {
         ProgressPointDto firstPoint = response.getSeries().get(0);
         assertEquals(1, firstPoint.getIdeal());
     }
+
+    @Test
+    public void testGenerateProgressReport_HoursMetric_UnestimatedIssuesCountAsZeroHours() {
+        LocalDate today = LocalDate.now();
+        LocalDate from = today.minusDays(2);
+
+        WorkflowStatus todoStatus = new WorkflowStatus();
+        todoStatus.setCategory(StatusCategory.TODO);
+
+        WorkflowStatus doneStatus = new WorkflowStatus();
+        doneStatus.setCategory(StatusCategory.DONE);
+
+        Issue unestimatedTodo = new Issue();
+        unestimatedTodo.setId(1L);
+        unestimatedTodo.setStatus(todoStatus);
+        unestimatedTodo.setCreatedAt(today.atTime(9, 0));
+        unestimatedTodo.setOriginalEstimateMin(null);
+
+        Issue zeroEstDone = new Issue();
+        zeroEstDone.setId(2L);
+        zeroEstDone.setStatus(doneStatus);
+        zeroEstDone.setCreatedAt(today.atTime(9, 0));
+        zeroEstDone.setOriginalEstimateMin(0);
+
+        stubQueries(List.of(unestimatedTodo, zeroEstDone), Collections.emptyList());
+
+        ProgressReportResponse response = dao.generateProgressReport(1L, from, today, "hours");
+
+        assertEquals(0.0, response.getTotalScope());
+        assertEquals(0.0, response.getCurrentRemaining());
+        assertEquals(0.0, response.getCurrentCompleted());
+        assertFalse(response.isHasEnoughData());
+    }
 }

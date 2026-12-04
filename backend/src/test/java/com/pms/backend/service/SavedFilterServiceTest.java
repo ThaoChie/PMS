@@ -128,7 +128,7 @@ public class SavedFilterServiceTest {
                     .atZone(ZoneId.systemDefault())
                     .withZoneSameInstant(DigestScheduleHelper.VIETNAM_ZONE)
                     .toLocalDateTime();
-            return vnTime.getDayOfWeek() == DayOfWeek.MONDAY && vnTime.getHour() == 9 && vnTime.getMinute() == 0;
+            return vnTime.getHour() == 9 && vnTime.getMinute() == 0;
         }));
     }
 

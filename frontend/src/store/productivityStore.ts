@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { reportService } from '../services/reportService';
 import { toast } from './toastStore';
 import { MESSAGES } from '../constants/messages';
+import { getLocalTodayKey } from '../utils/dateUtils';
 import type {
   ProductivityFilter,
   ProductivityReportResponse,
@@ -30,10 +31,11 @@ interface ProductivityState {
 }
 
 const getDefaultDates = () => {
-  const to = new Date().toISOString().split('T')[0];
-  const fromDate = new Date();
+  const now = new Date();
+  const to = getLocalTodayKey(now);
+  const fromDate = new Date(now);
   fromDate.setDate(fromDate.getDate() - 30);
-  const from = fromDate.toISOString().split('T')[0];
+  const from = getLocalTodayKey(fromDate);
   return { from, to };
 };
 

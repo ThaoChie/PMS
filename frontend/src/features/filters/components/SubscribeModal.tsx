@@ -83,7 +83,7 @@ export default function SubscribeModal({
               className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] bg-white disabled:opacity-60"
             >
               <option value="daily">Hàng ngày (Daily digest)</option>
-              <option value="weekly">Hàng tuần (Thứ 2 hàng tuần)</option>
+              <option value="weekly">Hàng tuần (Weekly digest)</option>
             </select>
           </div>
 

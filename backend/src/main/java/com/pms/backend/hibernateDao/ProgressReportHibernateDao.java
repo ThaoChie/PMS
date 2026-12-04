@@ -92,7 +92,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             if (!createdDate.isAfter(from)) {
                 double weight = useHours
                         ? (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0
-                                ? issue.getOriginalEstimateMin() / 60.0 : 1.0)
+                                ? issue.getOriginalEstimateMin() / 60.0 : 0.0)
                         : 1.0;
                 initialTotalScope += weight;
             }
@@ -105,7 +105,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
                 }
                 double weight = useHours
                         ? (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0
-                                ? issue.getOriginalEstimateMin() / 60.0 : 1.0)
+                                ? issue.getOriginalEstimateMin() / 60.0 : 0.0)
                         : 1.0;
                 initialTotalScope += weight;
             }
@@ -136,9 +136,8 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
 
                 double weight = 1.0;
                 if (useHours) {
-                    double orig = (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0)
-                            ? issue.getOriginalEstimateMin() / 60.0 : 1.0;
-                    weight = orig;
+                    weight = (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0)
+                            ? issue.getOriginalEstimateMin() / 60.0 : 0.0;
                 }
 
                 dayTotalScope += weight;

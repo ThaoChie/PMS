@@ -11,7 +11,7 @@ import java.time.temporal.TemporalAdjusters;
 
 /**
  * Computes fixed-hour digest schedules anchored to Vietnam business hours (Asia/Ho_Chi_Minh, UTC+7).
- * Ensures DAILY runs at the configured hour every day and WEEKLY runs strictly on Mondays at the configured hour.
+ * Ensures DAILY runs every 24h at the configured hour and WEEKLY runs every 7 days at the configured hour.
  */
 public final class DigestScheduleHelper {
 
@@ -40,22 +40,13 @@ public final class DigestScheduleHelper {
             ZoneId serverZone
     ) {
         ZonedDateTime nowVn = nowServer.atZone(serverZone).withZoneSameInstant(VIETNAM_ZONE);
-        ZonedDateTime candidateVn;
-        if ("WEEKLY".equalsIgnoreCase(frequency)) {
-            candidateVn = nowVn.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
-                    .toLocalDate()
-                    .atTime(sendHourVn, 0)
-                    .atZone(VIETNAM_ZONE);
-            if (!candidateVn.isAfter(nowVn)) {
-                candidateVn = candidateVn.plusWeeks(1);
-            }
-        } else {
-            candidateVn = nowVn.toLocalDate()
-                    .atTime(sendHourVn, 0)
-                    .atZone(VIETNAM_ZONE);
-            if (!candidateVn.isAfter(nowVn)) {
-                candidateVn = candidateVn.plusDays(1);
-            }
+        ZonedDateTime candidateVn = nowVn.toLocalDate()
+                .atTime(sendHourVn, 0)
+                .atZone(VIETNAM_ZONE);
+        if (!candidateVn.isAfter(nowVn)) {
+            candidateVn = "WEEKLY".equalsIgnoreCase(frequency)
+                    ? candidateVn.plusWeeks(1)
+                    : candidateVn.plusDays(1);
         }
         return candidateVn.withZoneSameInstant(serverZone).toLocalDateTime();
     }
@@ -73,10 +64,10 @@ public final class DigestScheduleHelper {
 
         ZonedDateTime nextVn;
         if ("WEEKLY".equalsIgnoreCase(frequency)) {
-            nextVn = anchorVn.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-                    .toLocalDate()
+            nextVn = anchorVn.toLocalDate()
                     .atTime(sendHourVn, 0)
-                    .atZone(VIETNAM_ZONE);
+                    .atZone(VIETNAM_ZONE)
+                    .plusWeeks(1);
             while (!nextVn.isAfter(nowVn)) {
                 nextVn = nextVn.plusWeeks(1);
             }

@@ -546,7 +546,7 @@ export default function SavedFilters() {
                           <Mail className="w-3 h-3" />
                           <span>
                             {f.emailSubscription
-                              ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'Thứ 2 hàng tuần'} · ${formatSendHour(f.sendHour)})`
+                              ? `Đã đăng ký (${f.frequency === 'daily' ? 'hàng ngày' : 'hàng tuần'} · ${formatSendHour(f.sendHour)})`
                               : 'Đăng ký nhận email'}
                           </span>
                           {f.emailSubscription && <Pencil className="w-3 h-3 text-[#9B9B9F]" />}

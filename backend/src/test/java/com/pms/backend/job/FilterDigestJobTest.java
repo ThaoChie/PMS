@@ -168,11 +168,15 @@ public class FilterDigestJobTest {
         filterDigestJob.processSubscription(subscription, now);
 
         assertEquals(0, subscription.getRetryCount());
+        LocalDateTime nowInVn = now
+                .atZone(ZoneId.systemDefault())
+                .withZoneSameInstant(DigestScheduleHelper.VIETNAM_ZONE)
+                .toLocalDateTime();
         LocalDateTime nextInVn = subscription.getNextRunAt()
                 .atZone(ZoneId.systemDefault())
                 .withZoneSameInstant(DigestScheduleHelper.VIETNAM_ZONE)
                 .toLocalDateTime();
-        assertEquals(DayOfWeek.MONDAY, nextInVn.getDayOfWeek());
+        assertEquals(nowInVn.getDayOfWeek(), nextInVn.getDayOfWeek());
         assertEquals(8, nextInVn.getHour());
         verify(subscriptionRepository, times(1)).save(subscription);
     }

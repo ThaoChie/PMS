@@ -28,7 +28,7 @@ export function describeDigestSchedule(
 ): string {
   const hourText = formatSendHour(sendHour);
   if (frequency === 'weekly') {
-    return `Email tổng hợp sẽ được gửi cố định vào Thứ 2 hàng tuần lúc ${hourText} (giờ Việt Nam, UTC+7).`;
+    return `Email tổng hợp sẽ được gửi định kỳ hàng tuần (chu kỳ 7 ngày) lúc ${hourText} (giờ Việt Nam, UTC+7).`;
   }
   return `Email tổng hợp sẽ được gửi định kỳ hàng ngày lúc ${hourText} (giờ Việt Nam, UTC+7).`;
 }
