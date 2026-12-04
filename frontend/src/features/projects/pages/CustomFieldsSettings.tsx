@@ -13,10 +13,19 @@ import {
   Calendar,
   ListFilter,
   CheckSquare,
+  Lock,
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/projectStore';
 import { customFieldService } from '../../../services/customFieldService';
 import type { CustomField, CustomFieldType, Role } from '../../../types';
+import {
+  CUSTOM_FIELD_MAX_DESC_LENGTH,
+  CUSTOM_FIELD_MAX_KEY_LENGTH,
+  CUSTOM_FIELD_MAX_NAME_LENGTH,
+  generateAutoFieldKey,
+  parseDropdownOptions,
+  validateCustomFieldForm,
+} from '../utils/customFieldValidation';
 
 interface CustomFieldsSettingsProps {
   role?: Role;
@@ -24,7 +33,12 @@ interface CustomFieldsSettingsProps {
 
 export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettingsProps) {
   const { currentProject } = useProjectStore();
-  const canEdit = role === 'admin' || role === 'pm' || Boolean(currentProject?.allowMemberManageCustomFields);
+  const isProjectClosed = Boolean(
+    currentProject?.status === 'Closed' || (currentProject as any)?.status === 'CLOSED',
+  );
+  const canEdit =
+    !isProjectClosed &&
+    (role === 'admin' || role === 'pm' || Boolean(currentProject?.allowMemberManageCustomFields));
 
   const [fields, setFields] = useState<CustomField[]>([]);
   const [loading, setLoading] = useState(false);
@@ -127,17 +141,24 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
   function handleNameChange(name: string) {
     setFormData((prev) => {
       if (editingFieldId === null) {
-        const autoKey = name
-          .replace(/đ/g, 'd')
-          .replace(/Đ/g, 'd')
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^a-z0-9]+/g, '_')
-          .replace(/^_+|_+$/g, '');
-        return { ...prev, name, fieldKey: autoKey };
+        return { ...prev, name, fieldKey: generateAutoFieldKey(name) };
       }
       return { ...prev, name };
+    });
+  }
+
+  function handleTypeChange(nextType: CustomFieldType) {
+    setError(null);
+    setFormData((prev) => {
+      if (prev.type === nextType) return prev;
+      return {
+        ...prev,
+        type: nextType,
+        options: '',
+        minVal: '',
+        maxVal: '',
+        defaultValue: '',
+      };
     });
   }
 
@@ -145,22 +166,20 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
     e.preventDefault();
     if (!currentProject) return;
 
-    if (!formData.name.trim()) {
-      setError('Vui lòng nhập tên trường');
+    const validationErr = validateCustomFieldForm(formData, editingFieldId === null);
+    if (validationErr) {
+      setError(validationErr);
       return;
     }
 
-    let finalOptions = formData.options.trim();
+    let finalOptions = '';
     if (formData.type === 'NUMBER') {
       const opts: string[] = [];
       if (formData.minVal.trim()) opts.push(`min=${formData.minVal.trim()}`);
       if (formData.maxVal.trim()) opts.push(`max=${formData.maxVal.trim()}`);
       finalOptions = opts.join(',');
-    }
-
-    if (formData.type === 'DROPDOWN' && !finalOptions) {
-      setError('Vui lòng nhập các giá trị lựa chọn cho trường Dropdown (cách nhau bởi dấu phẩy)');
-      return;
+    } else if (formData.type === 'DROPDOWN') {
+      finalOptions = parseDropdownOptions(formData.options).join(', ');
     }
 
     setSaving(true);
@@ -278,6 +297,12 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-[#F0F0F1] text-[#6B6B70] border border-[#E5E5E7]">
                   {currentProject.key}
                 </span>
+                {isProjectClosed && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                    <Lock className="w-3 h-3 text-amber-700" />
+                    Dự án đã đóng (Chỉ xem)
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -296,6 +321,16 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
             )}
           </div>
         </div>
+
+        {/* Closed Project Alert */}
+        {isProjectClosed && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>
+              Dự án này đã đóng (CLOSED). Bạn chỉ có thể xem danh sách trường tùy chỉnh, không thể thêm, chỉnh sửa hoặc xóa.
+            </span>
+          </div>
+        )}
 
         {/* Notifications */}
         {error && (
@@ -460,7 +495,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 </button>
               </div>
 
-              <form onSubmit={handleSave} className="p-4 sm:p-5 space-y-4">
+              <form onSubmit={handleSave} noValidate className="p-4 sm:p-5 space-y-4">
                 {error && (
                   <div className="p-2.5 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs">
                     {error}
@@ -468,9 +503,14 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-[#1A1A1A] mb-1">
-                    Tên trường <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-[#1A1A1A]">
+                      Tên trường <span className="text-red-500">*</span>
+                    </label>
+                    <span className={`text-[10px] ${formData.name.trim().length > CUSTOM_FIELD_MAX_NAME_LENGTH ? 'text-red-600 font-semibold' : 'text-[#9B9B9F]'}`}>
+                      {formData.name.trim().length}/{CUSTOM_FIELD_MAX_NAME_LENGTH}
+                    </span>
+                  </div>
                   <input
                     id="cf-input-name"
                     type="text"
@@ -483,26 +523,32 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#1A1A1A] mb-1">
-                    Mã trường (Field Key) <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-[#1A1A1A]">
+                      Mã trường (Field Key) <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-[#9B9B9F]">
+                      {formData.fieldKey.length}/{CUSTOM_FIELD_MAX_KEY_LENGTH}
+                    </span>
+                  </div>
                   <input
                     id="cf-input-key"
                     type="text"
                     required
+                    maxLength={CUSTOM_FIELD_MAX_KEY_LENGTH}
                     disabled={editingFieldId !== null}
                     placeholder="sprint, module_name, release_ver..."
                     value={formData.fieldKey}
                     onChange={(e) =>
                       setFormData((f) => ({
                         ...f,
-                        fieldKey: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''),
+                        fieldKey: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, CUSTOM_FIELD_MAX_KEY_LENGTH),
                       }))
                     }
                     className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs font-mono text-[#1A1A1A] bg-white disabled:bg-[#F7F7F8] disabled:text-[#9B9B9F] focus:outline-none focus:border-[#1A1A1A]"
                   />
                   <p className="text-[10px] text-[#9B9B9F] mt-1">
-                    Mã dùng trong API và định danh duy nhất trong dự án (chỉ gồm chữ thường, số, dấu gạch dưới).
+                    Từ 2–50 ký tự (chữ thường, số, dấu gạch dưới).
                   </p>
                 </div>
 
@@ -514,9 +560,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                     <select
                       id="cf-select-type"
                       value={formData.type}
-                      onChange={(e) =>
-                        setFormData((f) => ({ ...f, type: e.target.value as CustomFieldType }))
-                      }
+                      onChange={(e) => handleTypeChange(e.target.value as CustomFieldType)}
                       className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
                     >
                       <option value="DROPDOWN">Danh sách chọn (Dropdown)</option>
@@ -609,20 +653,60 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                   <label className="block text-xs font-medium text-[#1A1A1A] mb-1">
                     Giá trị mặc định (tùy chọn)
                   </label>
-                  <input
-                    id="cf-input-default"
-                    type="text"
-                    placeholder="Ví dụ: Sprint 1"
-                    value={formData.defaultValue}
-                    onChange={(e) => setFormData((f) => ({ ...f, defaultValue: e.target.value }))}
-                    className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A]"
-                  />
+                  {formData.type === 'DROPDOWN' ? (
+                    <select
+                      id="cf-input-default"
+                      value={formData.defaultValue}
+                      onChange={(e) => setFormData((f) => ({ ...f, defaultValue: e.target.value }))}
+                      className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
+                    >
+                      <option value="">-- Không có giá trị mặc định --</option>
+                      {parseDropdownOptions(formData.options).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : formData.type === 'CHECKBOX' ? (
+                    <select
+                      id="cf-input-default"
+                      value={formData.defaultValue}
+                      onChange={(e) => setFormData((f) => ({ ...f, defaultValue: e.target.value }))}
+                      className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
+                    >
+                      <option value="">-- Không có giá trị mặc định --</option>
+                      <option value="true">Có (Đã chọn)</option>
+                      <option value="false">Không (Bỏ chọn)</option>
+                    </select>
+                  ) : (
+                    <input
+                      id="cf-input-default"
+                      type={formData.type === 'NUMBER' ? 'number' : formData.type === 'DATE' ? 'date' : 'text'}
+                      min={formData.type === 'NUMBER' && formData.minVal !== '' ? formData.minVal : undefined}
+                      max={formData.type === 'NUMBER' && formData.maxVal !== '' ? formData.maxVal : undefined}
+                      placeholder={
+                        formData.type === 'NUMBER'
+                          ? 'Nhập số mặc định...'
+                          : formData.type === 'DATE'
+                          ? ''
+                          : 'Nhập giá trị mặc định...'
+                      }
+                      value={formData.defaultValue}
+                      onChange={(e) => setFormData((f) => ({ ...f, defaultValue: e.target.value }))}
+                      className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A]"
+                    />
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#1A1A1A] mb-1">
-                    Mô tả / Hướng dẫn điền (tùy chọn)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-[#1A1A1A]">
+                      Mô tả / Hướng dẫn điền (tùy chọn)
+                    </label>
+                    <span className={`text-[10px] ${formData.description.trim().length > CUSTOM_FIELD_MAX_DESC_LENGTH ? 'text-red-600 font-semibold' : 'text-[#9B9B9F]'}`}>
+                      {formData.description.trim().length}/{CUSTOM_FIELD_MAX_DESC_LENGTH}
+                    </span>
+                  </div>
                   <textarea
                     id="cf-input-desc"
                     rows={2}

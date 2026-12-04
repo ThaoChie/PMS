@@ -63,11 +63,25 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found: " + projectId));
         projectSecurity.assertProjectWritable(project);
 
+        if (!StringUtils.hasText(request.getName())) {
+            throw new ValidationException("Tên trường không được để trống");
+        }
+        String trimmedName = request.getName().trim();
+        if (trimmedName.length() > 100) {
+            throw new ValidationException("Tên trường không được vượt quá 100 ký tự");
+        }
+        if (request.getDescription() != null && request.getDescription().trim().length() > 255) {
+            throw new ValidationException("Mô tả không được vượt quá 255 ký tự");
+        }
+
         String fieldKey = request.getFieldKey();
         if (!StringUtils.hasText(fieldKey)) {
-            fieldKey = generateFieldKey(request.getName());
+            fieldKey = generateFieldKey(trimmedName);
         } else {
             fieldKey = fieldKey.trim().toLowerCase();
+            if (!fieldKey.matches("^[a-z0-9_]{2,50}$")) {
+                throw new ValidationException("Mã trường (field key) phải từ 2-50 ký tự, chỉ gồm chữ thường, số hoặc dấu gạch dưới");
+            }
         }
 
         if (customFieldRepository.existsByProjectIdAndFieldKey(projectId, fieldKey)) {
@@ -75,23 +89,21 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         }
 
         String rawType = request.getType() != null ? request.getType().toUpperCase().trim() : "TEXT";
-        Set<String> validTypes = Set.of("TEXT", "NUMBER", "DATE", "DROPDOWN", "SELECT", "CHECKBOX");
-        if (!validTypes.contains(rawType)) {
-            throw new ValidationException("Kiểu dữ liệu trường tùy chỉnh không hợp lệ: " + rawType + ". Các kiểu hỗ trợ: TEXT, NUMBER, DATE, DROPDOWN, CHECKBOX");
-        }
-        if (("DROPDOWN".equals(rawType) || "SELECT".equals(rawType)) && !StringUtils.hasText(request.getOptions())) {
-            throw new ValidationException("Trường kiểu danh sách lựa chọn (DROPDOWN) bắt buộc phải có danh sách các lựa chọn (options)");
-        }
+        NormalizedFieldConfig config = validateAndNormalizeDefinition(
+                rawType,
+                request.getOptions(),
+                request.getDefaultValue()
+        );
 
         ProjectCustomField field = new ProjectCustomField(
                 project,
-                request.getName().trim(),
+                trimmedName,
                 fieldKey,
                 rawType,
                 request.getRequired() != null ? request.getRequired() : false,
-                request.getOptions(),
-                request.getDefaultValue(),
-                request.getDescription(),
+                config.options(),
+                config.defaultValue(),
+                request.getDescription() != null ? request.getDescription().trim() : null,
                 request.getPosition() != null ? request.getPosition() : 0
         );
 
@@ -114,24 +126,34 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
             throw new ValidationException("Field does not belong to project " + projectId);
         }
 
-        field.setName(request.getName().trim());
-        if (request.getType() != null) {
-            String updatedType = request.getType().toUpperCase().trim();
-            Set<String> validTypes = Set.of("TEXT", "NUMBER", "DATE", "DROPDOWN", "SELECT", "CHECKBOX");
-            if (!validTypes.contains(updatedType)) {
-                throw new ValidationException("Kiểu dữ liệu trường tùy chỉnh không hợp lệ: " + updatedType);
-            }
-            if (("DROPDOWN".equals(updatedType) || "SELECT".equals(updatedType)) && !StringUtils.hasText(request.getOptions()) && !StringUtils.hasText(field.getOptions())) {
-                throw new ValidationException("Trường kiểu danh sách lựa chọn (DROPDOWN) bắt buộc phải có danh sách các lựa chọn (options)");
-            }
-            field.setType(updatedType);
+        if (!StringUtils.hasText(request.getName())) {
+            throw new ValidationException("Tên trường không được để trống");
         }
+        String trimmedName = request.getName().trim();
+        if (trimmedName.length() > 100) {
+            throw new ValidationException("Tên trường không được vượt quá 100 ký tự");
+        }
+        if (request.getDescription() != null && request.getDescription().trim().length() > 255) {
+            throw new ValidationException("Mô tả không được vượt quá 255 ký tự");
+        }
+
+        String targetType = request.getType() != null
+                ? request.getType().toUpperCase().trim()
+                : field.getType();
+        NormalizedFieldConfig config = validateAndNormalizeDefinition(
+                targetType,
+                request.getOptions(),
+                request.getDefaultValue()
+        );
+
+        field.setName(trimmedName);
+        field.setType(targetType);
         if (request.getRequired() != null) {
             field.setRequired(request.getRequired());
         }
-        field.setOptions(request.getOptions());
-        field.setDefaultValue(request.getDefaultValue());
-        field.setDescription(request.getDescription());
+        field.setOptions(config.options());
+        field.setDefaultValue(config.defaultValue());
+        field.setDescription(request.getDescription() != null ? request.getDescription().trim() : null);
         if (request.getPosition() != null) {
             field.setPosition(request.getPosition());
         }
@@ -285,6 +307,109 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
                 }
             }
         }
+    }
+
+    private record NormalizedFieldConfig(String options, String defaultValue) {}
+
+    private NormalizedFieldConfig validateAndNormalizeDefinition(String rawType, String rawOptions, String rawDefaultValue) {
+        Set<String> validTypes = Set.of("TEXT", "NUMBER", "DATE", "DROPDOWN", "SELECT", "CHECKBOX");
+        if (!validTypes.contains(rawType)) {
+            throw new ValidationException("Kiểu dữ liệu trường tùy chỉnh không hợp lệ: " + rawType + ". Các kiểu hỗ trợ: TEXT, NUMBER, DATE, DROPDOWN, CHECKBOX");
+        }
+
+        String normalizedOptions = null;
+        List<String> dropdownOptions = Collections.emptyList();
+        Double min = null;
+        Double max = null;
+
+        if ("DROPDOWN".equals(rawType) || "SELECT".equals(rawType)) {
+            if (StringUtils.hasText(rawOptions)) {
+                dropdownOptions = Arrays.stream(rawOptions.split(","))
+                        .map(String::trim)
+                        .filter(StringUtils::hasText)
+                        .collect(Collectors.toList());
+            }
+            if (dropdownOptions.isEmpty()) {
+                throw new ValidationException("Trường danh sách chọn (Dropdown) phải có ít nhất 1 lựa chọn hợp lệ");
+            }
+            Set<String> seenLower = new HashSet<>();
+            for (String opt : dropdownOptions) {
+                if (!seenLower.add(opt.toLowerCase())) {
+                    throw new ValidationException("Danh sách lựa chọn không được chứa giá trị trùng lặp: " + opt);
+                }
+            }
+            normalizedOptions = String.join(", ", dropdownOptions);
+        } else if ("NUMBER".equals(rawType)) {
+            if (StringUtils.hasText(rawOptions)) {
+                List<String> boundParts = new ArrayList<>();
+                for (String part : rawOptions.split("[,;]")) {
+                    String[] kv = part.split("[=:]");
+                    if (kv.length == 2) {
+                        String k = kv[0].trim().toLowerCase();
+                        String v = kv[1].trim();
+                        if (("min".equals(k) || "max".equals(k)) && StringUtils.hasText(v)) {
+                            try {
+                                double parsed = Double.parseDouble(v);
+                                if ("min".equals(k)) min = parsed;
+                                else max = parsed;
+                                boundParts.add(k + "=" + v);
+                            } catch (NumberFormatException e) {
+                                throw new ValidationException("Giá trị Min/Max của trường Số phải là số hợp lệ");
+                            }
+                        }
+                    }
+                }
+                if (min != null && max != null && min > max) {
+                    throw new ValidationException("Giá trị tối thiểu (Min) không được lớn hơn giá trị tối đa (Max)");
+                }
+                if (!boundParts.isEmpty()) {
+                    normalizedOptions = String.join(",", boundParts);
+                }
+            }
+        }
+
+        String normalizedDefault = null;
+        if (StringUtils.hasText(rawDefaultValue)) {
+            String trimmedDefault = rawDefaultValue.trim();
+            if ("DROPDOWN".equals(rawType) || "SELECT".equals(rawType)) {
+                if (!dropdownOptions.contains(trimmedDefault)) {
+                    throw new ValidationException("Giá trị mặc định '" + trimmedDefault + "' phải nằm trong danh sách các lựa chọn");
+                }
+                normalizedDefault = trimmedDefault;
+            } else if ("NUMBER".equals(rawType)) {
+                try {
+                    double num = Double.parseDouble(trimmedDefault);
+                    if (min != null && num < min) {
+                        throw new ValidationException("Giá trị mặc định không được nhỏ hơn giá trị tối thiểu (" + min + ")");
+                    }
+                    if (max != null && num > max) {
+                        throw new ValidationException("Giá trị mặc định không được lớn hơn giá trị tối đa (" + max + ")");
+                    }
+                    normalizedDefault = trimmedDefault;
+                } catch (NumberFormatException e) {
+                    throw new ValidationException("Giá trị mặc định của trường Số phải là giá trị số hợp lệ");
+                }
+            } else if ("DATE".equals(rawType)) {
+                try {
+                    LocalDate.parse(trimmedDefault);
+                    normalizedDefault = trimmedDefault;
+                } catch (Exception e) {
+                    throw new ValidationException("Giá trị mặc định của trường Ngày tháng phải có định dạng hợp lệ (YYYY-MM-DD)");
+                }
+            } else if ("CHECKBOX".equals(rawType)) {
+                if ("true".equalsIgnoreCase(trimmedDefault) || "1".equals(trimmedDefault)) {
+                    normalizedDefault = "true";
+                } else if ("false".equalsIgnoreCase(trimmedDefault) || "0".equals(trimmedDefault)) {
+                    normalizedDefault = "false";
+                } else {
+                    throw new ValidationException("Giá trị mặc định của trường Hộp kiểm phải là true hoặc false");
+                }
+            } else {
+                normalizedDefault = trimmedDefault;
+            }
+        }
+
+        return new NormalizedFieldConfig(normalizedOptions, normalizedDefault);
     }
 
     private Double parseBound(String options, String key) {
