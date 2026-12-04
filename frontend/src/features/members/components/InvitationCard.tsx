@@ -1,6 +1,7 @@
 import React from 'react';
-import { Mail, Check, X } from 'lucide-react';
+import { Mail, Check, X, Clock } from 'lucide-react';
 import type { ProjectInvitation } from '../../../types';
+import { formatDateTime } from '../../../utils/date';
 
 interface InvitationCardProps {
   invitation: ProjectInvitation;
@@ -27,6 +28,7 @@ export default function InvitationCard({
   const roleKey = (invitation.role || '').toLowerCase();
   const displayRole = ROLE_NAMES[roleKey] || invitation.role;
   const isBusy = processingAction !== null;
+  const formattedExpiry = invitation.expiresAt ? formatDateTime(invitation.expiresAt) : '';
 
   return (
     <div className="flex items-center justify-between p-4 bg-white border border-[#E5E5E7] rounded-xl hover:border-[#C5C5C8] transition-colors">
@@ -38,14 +40,32 @@ export default function InvitationCard({
           <p className="text-xs font-semibold text-[#1A1A1A]">
             {invitation.projectName ? (
               <>
-                Dự án <span className="text-[#C5221F] font-bold">{invitation.projectName}</span> ·{' '}
+                Dự án <span className="text-[#C5221F] font-bold">{invitation.projectName}</span>
+                {invitation.projectKey ? (
+                  <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#F7F7F8] border border-[#E5E5E7] rounded text-[#6B6B70]">
+                    {invitation.projectKey}
+                  </span>
+                ) : null}{' '}
+                ·{' '}
+              </>
+            ) : invitation.projectKey ? (
+              <>
+                Mã dự án <span className="font-bold text-[#1E293B]">{invitation.projectKey}</span> ·{' '}
               </>
             ) : null}
             Vai trò: <span className="text-[#1E293B] font-medium">{displayRole}</span>
           </p>
-          <p className="text-[11px] text-[#6B6B70] mt-0.5">
-            Người gửi: {invitation.inviter?.name || invitation.inviterName || 'Quản trị viên'}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#6B6B70] mt-0.5">
+            <span>
+              Người gửi: {invitation.inviter?.name || invitation.inviterName || 'Quản trị viên'}
+            </span>
+            {formattedExpiry ? (
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3 h-3" />
+                Hết hạn: {formattedExpiry}
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
       <div className="flex items-center gap-2">

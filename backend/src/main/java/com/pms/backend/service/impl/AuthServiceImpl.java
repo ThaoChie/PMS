@@ -5,7 +5,6 @@ import com.pms.backend.service.interfaces.*;
 import com.pms.backend.config.AppProperties;
 import com.pms.backend.dao.UserRepository;
 import com.pms.backend.dao.InvitationRepository;
-import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.dto.LoginRequest;
 import com.pms.backend.dto.RegisterRequest;
 import com.pms.backend.dto.TokenResponse;
@@ -13,16 +12,20 @@ import com.pms.backend.dto.UserResponse;
 import com.pms.backend.enu.AuthProvider;
 import com.pms.backend.enu.UserStatus;
 import com.pms.backend.enu.InvitationStatus;
+import com.pms.backend.enu.NotificationType;
 import com.pms.backend.enu.ProjectRole;
+import com.pms.backend.enu.ProjectStatus;
 import com.pms.backend.exception.BusinessException;
 import com.pms.backend.exception.UnauthorizedException;
 import com.pms.backend.model.User;
 import com.pms.backend.model.Invitation;
-import com.pms.backend.model.ProjectMember;
 import com.pms.backend.security.JwtTokenProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class AuthServiceImpl implements IAuthService {
@@ -38,7 +41,7 @@ public class AuthServiceImpl implements IAuthService {
     private InvitationRepository invitationRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private ProjectMemberRepository memberRepository;
+    private INotificationService notificationService;
 
     public AuthServiceImpl(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
@@ -107,20 +110,36 @@ public class AuthServiceImpl implements IAuthService {
 
         user = userRepository.save(user);
 
-        // Auto-accept any pending invitations for this email so they immediately have access to the projects/issues shared with them
-        if (invitationRepository != null && memberRepository != null) {
+        // Sync pending invitations for the newly registered email:
+        // - Cancel invitations for closed projects, expire overdue ones
+        // - Keep valid pending invitations in PENDING state so the user can Accept/Decline in Notification Center / Invitations page
+        if (invitationRepository != null) {
             try {
-                java.util.List<Invitation> pendingInvs = invitationRepository.findByEmailIgnoreCaseAndStatus(email, InvitationStatus.PENDING);
+                LocalDateTime now = LocalDateTime.now();
+                List<Invitation> pendingInvs = invitationRepository.findByEmailIgnoreCaseAndStatus(email, InvitationStatus.PENDING);
                 for (Invitation inv : pendingInvs) {
-                    if (!memberRepository.existsByProjectIdAndUserId(inv.getProject().getId(), user.getId())) {
-                        ProjectMember member = new ProjectMember();
-                        member.setProject(inv.getProject());
-                        member.setUser(user);
-                        member.setRole(inv.getRole() != null ? inv.getRole() : ProjectRole.MEMBER);
-                        memberRepository.save(member);
+                    if (inv.getProject() != null && inv.getProject().getStatus() == ProjectStatus.CLOSED) {
+                        inv.setStatus(InvitationStatus.CANCELLED);
+                        invitationRepository.save(inv);
+                        continue;
                     }
-                    inv.setStatus(InvitationStatus.ACCEPTED);
-                    invitationRepository.save(inv);
+                    if (inv.getExpiresAt() != null && inv.getExpiresAt().isBefore(now)) {
+                        inv.setStatus(InvitationStatus.EXPIRED);
+                        invitationRepository.save(inv);
+                        continue;
+                    }
+                    if (notificationService != null && inv.getProject() != null) {
+                        notificationService.notify(
+                                NotificationType.INVITE_RECEIVED,
+                                List.of(user),
+                                "Lời mời tham gia dự án: " + inv.getProject().getName(),
+                                "Bạn được mời tham gia dự án " + inv.getProject().getName() + " với vai trò "
+                                        + (inv.getRole() != null ? inv.getRole().name() : ProjectRole.MEMBER.name()),
+                                "/notifications?tab=invite",
+                                String.valueOf(inv.getId()),
+                                inv.getInvitedBy()
+                        );
+                    }
                 }
             } catch (Exception ignored) {}
         }

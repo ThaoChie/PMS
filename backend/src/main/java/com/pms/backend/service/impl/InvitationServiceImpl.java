@@ -235,7 +235,25 @@ public class InvitationServiceImpl implements IInvitationService {
         return invitation;
     }
 
-    @Transactional
+    private void assertInvitationPendingAndNotExpired(Invitation invitation) {
+        if (invitation.getStatus() == InvitationStatus.CANCELLED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Lời mời này đã được quản lý dự án thu hồi");
+        }
+        if (invitation.getStatus() == InvitationStatus.EXPIRED) {
+            throw new BusinessException(ErrorCode.INVITATION_EXPIRED, "Lời mời này đã hết hạn");
+        }
+        if (invitation.getStatus() != InvitationStatus.PENDING) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "Lời mời này không còn ở trạng thái chờ xử lý (" + invitation.getStatus() + ")");
+        }
+        if (invitation.getExpiresAt() != null && invitation.getExpiresAt().isBefore(LocalDateTime.now())) {
+            invitation.setStatus(InvitationStatus.EXPIRED);
+            invitationRepository.save(invitation);
+            throw new BusinessException(ErrorCode.INVITATION_EXPIRED, "Lời mời này đã hết hạn");
+        }
+    }
+
+    @Transactional(noRollbackFor = {BusinessException.class, ResourceNotFoundException.class})
     public void acceptInvitation(Long invitationId, User user) {
         Invitation invitation = invitationRepository.findById(invitationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lời mời với ID: " + invitationId));
@@ -249,18 +267,7 @@ public class InvitationServiceImpl implements IInvitationService {
             throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng, lời mời tham gia không còn hiệu lực");
         }
 
-        if (invitation.getStatus() == InvitationStatus.CANCELLED) {
-            throw new BusinessException(ErrorCode.CONFLICT, "Lời mời này đã được quản lý dự án thu hồi");
-        }
-        if (invitation.getStatus() != InvitationStatus.PENDING) {
-            throw new BusinessException("Lời mời này không còn ở trạng thái chờ xử lý (" + invitation.getStatus() + ")");
-        }
-
-        if (invitation.getExpiresAt().isBefore(LocalDateTime.now())) {
-            invitation.setStatus(InvitationStatus.EXPIRED);
-            invitationRepository.save(invitation);
-            throw new BusinessException("Lời mời này đã hết hạn");
-        }
+        assertInvitationPendingAndNotExpired(invitation);
 
         projectSecurity.assertProjectWritable(project.getId());
 
@@ -291,7 +298,7 @@ public class InvitationServiceImpl implements IInvitationService {
                 "User " + user.getEmail() + " joined as " + invitation.getRole());
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = {BusinessException.class, ResourceNotFoundException.class})
     public void declineInvitation(Long invitationId, User user) {
         Invitation invitation = invitationRepository.findById(invitationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lời mời: " + invitationId));
@@ -304,10 +311,7 @@ public class InvitationServiceImpl implements IInvitationService {
             throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng, lời mời tham gia không còn hiệu lực");
         }
 
-        if (invitation.getStatus() != InvitationStatus.PENDING) {
-            throw new BusinessException(ErrorCode.CONFLICT,
-                    "Lời mời này không còn ở trạng thái chờ xử lý (" + invitation.getStatus() + ")");
-        }
+        assertInvitationPendingAndNotExpired(invitation);
 
         invitation.setStatus(InvitationStatus.DECLINED);
         invitationRepository.save(invitation);

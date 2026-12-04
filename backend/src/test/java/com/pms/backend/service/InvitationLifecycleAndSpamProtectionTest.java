@@ -343,4 +343,50 @@ public class InvitationLifecycleAndSpamProtectionTest {
                 invitationService.declineInvitation(201L, invitee));
         assertEquals(ErrorCode.PROJECT_CLOSED, declineEx.getErrorCode());
     }
+
+    @Test
+    @DisplayName("acceptInvitation & declineInvitation trên lời mời quá hạn: lưu EXPIRED, trả INVITATION_EXPIRED và không báo PM")
+    public void testExpiredInvitationAcceptAndDeclineBothPersistExpiredAndBlock() {
+        User invitee = new User();
+        invitee.setId(99L);
+        invitee.setEmail("laivannguyen75tb@gmail.com");
+
+        Invitation expiredForAccept = new Invitation();
+        expiredForAccept.setId(301L);
+        expiredForAccept.setProject(project);
+        expiredForAccept.setEmail("laivannguyen75tb@gmail.com");
+        expiredForAccept.setRole(ProjectRole.MEMBER);
+        expiredForAccept.setStatus(InvitationStatus.PENDING);
+        expiredForAccept.setExpiresAt(LocalDateTime.now().minusMinutes(5));
+        expiredForAccept.setInvitedBy(pm);
+
+        when(invitationRepository.findById(301L)).thenReturn(Optional.of(expiredForAccept));
+
+        BusinessException acceptEx = assertThrows(BusinessException.class, () ->
+                invitationService.acceptInvitation(301L, invitee));
+        assertEquals(ErrorCode.INVITATION_EXPIRED, acceptEx.getErrorCode());
+        assertEquals("Lời mời này đã hết hạn", acceptEx.getMessage());
+        assertEquals(InvitationStatus.EXPIRED, expiredForAccept.getStatus());
+        verify(invitationRepository, times(1)).save(expiredForAccept);
+        verify(memberRepository, never()).save(any());
+
+        Invitation expiredForDecline = new Invitation();
+        expiredForDecline.setId(302L);
+        expiredForDecline.setProject(project);
+        expiredForDecline.setEmail("laivannguyen75tb@gmail.com");
+        expiredForDecline.setRole(ProjectRole.MEMBER);
+        expiredForDecline.setStatus(InvitationStatus.PENDING);
+        expiredForDecline.setExpiresAt(LocalDateTime.now().minusMinutes(5));
+        expiredForDecline.setInvitedBy(pm);
+
+        when(invitationRepository.findById(302L)).thenReturn(Optional.of(expiredForDecline));
+
+        BusinessException declineEx = assertThrows(BusinessException.class, () ->
+                invitationService.declineInvitation(302L, invitee));
+        assertEquals(ErrorCode.INVITATION_EXPIRED, declineEx.getErrorCode());
+        assertEquals("Lời mời này đã hết hạn", declineEx.getMessage());
+        assertEquals(InvitationStatus.EXPIRED, expiredForDecline.getStatus());
+        verify(invitationRepository, times(1)).save(expiredForDecline);
+        verify(notificationService, never()).notify(any(), any(), any(), any(), any(), any(), any());
+    }
 }
