@@ -69,7 +69,10 @@ export default function Reports({ role }: ReportsProps) {
                   onExport={(format) => reportService.exportProductivityReport(Number(currentProject.id), productivityFilter, format)}
                 />
               ) : (
-                <ExportButton key="export-progress" projectId={currentProject.id} criteria={{ fromDate: from, toDate: to }} />
+                <ExportButton
+                  key="export-progress"
+                  onExport={(format) => reportService.exportProgressReport(currentProject.id, from, to, metric, format)}
+                />
               )}
             </div>
           )}

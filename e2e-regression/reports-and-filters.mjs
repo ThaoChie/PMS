@@ -143,6 +143,33 @@ async function run() {
   assert.equal(progHours.json?.data?.totalScope, 0, 'Unestimated issues must count as 0 hours');
   assert.equal(progHours.json?.data?.hasEnoughData, false, 'hasEnoughData is false when 0 estimated hours');
 
+  // Progress report export (CSV & XLSX) must export Burn-down progress content, NOT issue list
+  const progExportCsv = await apiReq(
+    pmAuth.accessToken,
+    `/api/projects/${projA.id}/reports/progress/export?metric=issues&format=csv`,
+  );
+  assert.equal(progExportCsv.status, 200, 'Progress CSV export succeeds');
+  assert.ok(
+    progExportCsv.text.includes('BÁO CÁO TIẾN ĐỘ DỰ ÁN (BURN-DOWN)'),
+    'Progress CSV contains Burn-down report title',
+  );
+  assert.ok(
+    progExportCsv.text.includes('CHUỖI SỐ LIỆU BURN-DOWN THEO NGÀY'),
+    'Progress CSV contains daily Burn-down series',
+  );
+  assert.equal(
+    progExportCsv.text.includes('Người được gán'),
+    false,
+    'Progress CSV must NOT be the issue list export',
+  );
+  const progExportXlsx = await fetch(
+    `${BACKEND_URL}/api/projects/${projA.id}/reports/progress/export?metric=hours&format=xlsx`,
+    { headers: { Authorization: `Bearer ${pmAuth.accessToken}` } },
+  );
+  assert.equal(progExportXlsx.status, 200, 'Progress XLSX export succeeds');
+  const xlsxBuf = Buffer.from(await progExportXlsx.arrayBuffer());
+  assert.equal(xlsxBuf.slice(0, 2).toString('utf8'), 'PK', 'Progress XLSX is valid zip/xlsx');
+
   // Worklog on deleted issue must be excluded from Productivity Report & member detail
   const worklogTask = await createIssueApi(pmAuth.accessToken, projA.id, {
     summary: `Worklog Delete Test ${suffix}`,
@@ -358,7 +385,7 @@ async function run() {
       'Role filter includes Member and excludes Admin',
     );
 
-    // Bug Report tab: test 7-day range
+    // Bug Report tab: test 7-day range & Vietnamese priority labels on X-axis
     await pmPage.evaluate(() => {
       const btn = Array.from(document.querySelectorAll('button')).find((b) =>
         (b.textContent || '').includes('Báo cáo lỗi'),
@@ -366,6 +393,17 @@ async function run() {
       if (btn) btn.click();
     });
     await waitForCondition(() => bugRequests.length >= 1, 8000, 150, 'Initial bug report request');
+    await waitForCondition(
+      () =>
+        pmPage.evaluate(() => {
+          const svgs = Array.from(document.querySelectorAll('.recharts-wrapper svg'));
+          const t = svgs.map((s) => s.textContent || '').join(' ');
+          return t.includes('Cao') && !/\bHIGH\b/.test(t);
+        }),
+      8000,
+      150,
+      'Bug Report chart X-axis renders Vietnamese priority label (Cao) instead of raw HIGH',
+    );
     await pmPage.evaluate(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(
         (b) => (b.textContent || '').trim() === '7 ngày',

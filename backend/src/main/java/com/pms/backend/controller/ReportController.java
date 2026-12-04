@@ -23,22 +23,31 @@ public class ReportController {
     private final IReportService reportService;
     private final IUserService userService;
     private final com.pms.backend.service.impl.BugReportExportService bugReportExportService;
+    private final com.pms.backend.service.impl.ProgressReportExportService progressReportExportService;
 
     public ReportController(IReportService reportService) {
-        this(reportService, null, null);
+        this(reportService, null, null, null);
     }
 
     public ReportController(IReportService reportService, IUserService userService) {
-        this(reportService, userService, null);
+        this(reportService, userService, null, null);
+    }
+
+    public ReportController(IReportService reportService,
+                            IUserService userService,
+                            com.pms.backend.service.impl.BugReportExportService bugReportExportService) {
+        this(reportService, userService, bugReportExportService, null);
     }
 
     @Autowired
     public ReportController(IReportService reportService,
                             IUserService userService,
-                            @Autowired(required = false) com.pms.backend.service.impl.BugReportExportService bugReportExportService) {
+                            @Autowired(required = false) com.pms.backend.service.impl.BugReportExportService bugReportExportService,
+                            @Autowired(required = false) com.pms.backend.service.impl.ProgressReportExportService progressReportExportService) {
         this.reportService = reportService;
         this.userService = userService;
         this.bugReportExportService = bugReportExportService;
+        this.progressReportExportService = progressReportExportService;
     }
 
     private User getCurrentUser() {
@@ -63,6 +72,31 @@ public class ReportController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false, defaultValue = "issues") String metric) {
         return ApiResponse.success(reportService.getProgressReport(projectId, from, to, metric));
+    }
+
+    @GetMapping({"/api/projects/{projectId}/reports/progress/export", "/projects/{projectId}/reports/progress/export"})
+    @PreAuthorize("@projectSecurity.isMember(#projectId)")
+    public ResponseEntity<byte[]> exportProgressReport(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false, defaultValue = "issues") String metric,
+            @RequestParam(defaultValue = "xlsx") String format) {
+        if (progressReportExportService == null) {
+            throw new com.pms.backend.exception.BusinessException(
+                    com.pms.backend.enu.ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Dịch vụ xuất báo cáo tiến độ chưa sẵn sàng");
+        }
+        String f = com.pms.backend.service.impl.BugReportExportService.normalizeFormat(format);
+        byte[] data = progressReportExportService.export(projectId, from, to, metric, f);
+        String filename = "progress-report-" + projectId + "-" + LocalDate.now() + "." + f;
+        MediaType type = MediaType.parseMediaType("csv".equals(f)
+                ? com.pms.backend.service.impl.ProgressReportExportService.CSV_MIME
+                : com.pms.backend.service.impl.ProgressReportExportService.XLSX_MIME);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(type)
+                .body(data);
     }
 
     @GetMapping({"/api/projects/{projectId}/reports/productivity", "/projects/{projectId}/reports/productivity"})

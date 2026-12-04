@@ -1,5 +1,6 @@
 import axiosClient from '../api/axiosClient';
 import { downloadBlob } from '../utils/download';
+import { getLocalTodayKey } from '../utils/dateUtils';
 import type {
   ApiResponse,
   ProgressReportResponse,
@@ -19,6 +20,28 @@ export const reportService = {
     return axiosClient.get(`/projects/${projectId}/reports/progress`, {
       params: { from, to, metric },
     });
+  },
+
+  async exportProgressReport(
+    projectId: string | number,
+    from: string | undefined,
+    to: string | undefined,
+    metric: string = 'issues',
+    format: 'xlsx' | 'csv' = 'xlsx'
+  ): Promise<void> {
+    const response = await axiosClient.get(`/projects/${projectId}/reports/progress/export`, {
+      params: { from, to, metric, format },
+      responseType: 'blob',
+    });
+    const mimeType =
+      format === 'csv'
+        ? 'text/csv;charset=utf-8'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const blob =
+      response instanceof Blob
+        ? response
+        : new Blob([response as any], { type: mimeType });
+    downloadBlob(blob, `progress-report-${projectId}-${getLocalTodayKey()}.${format}`);
   },
 
   async getProductivityReport(

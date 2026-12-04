@@ -5,6 +5,7 @@ import {
 import { useProjectStore } from '../../store/projectStore';
 import { reportService } from '../../services/reportService';
 import type { BugReportItem, BugReportResponse, Role } from '../../types';
+import { getPriorityDisplay } from '../../constants/enums';
 import { CustomTooltip } from './ProgressTab';
 
 interface BugReportTabProps {
@@ -99,6 +100,11 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) =>
     );
   }
 
+  const chartData = data.map((item) => ({
+    ...item,
+    priorityLabel: getPriorityDisplay(item.priority).label,
+  }));
+
   return (
     <div className="space-y-6">
       {/* Summary stats */}
@@ -139,9 +145,9 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) =>
           Phần màu đỏ biểu thị các lỗi chưa được khắc phục (cần giải quyết)
         </p>
         <ResponsiveContainer width="100%" height={280}>
-          <BarChart data={data} margin={{ top: 5, right: 20, bottom: 20, left: 0 }}>
+          <BarChart data={chartData} margin={{ top: 5, right: 20, bottom: 20, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F1" vertical={false} />
-            <XAxis dataKey="priority" tick={{ fontSize: 10, fill: '#9B9B9F' }} axisLine={false} tickLine={false} />
+            <XAxis dataKey="priorityLabel" tick={{ fontSize: 11, fill: '#6B6B70' }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fontSize: 10, fill: '#9B9B9F' }} axisLine={false} tickLine={false} />
             <Tooltip content={<CustomTooltip />} />
             <Legend wrapperStyle={{ fontSize: 11, color: '#6B6B70' }} />
