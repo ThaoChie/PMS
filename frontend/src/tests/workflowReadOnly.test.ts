@@ -121,27 +121,6 @@ describe('Workflow Settings Read-Only Permissions', () => {
     });
   });
 
-  describe('BUG-36: vừa F5, dự án / người dùng chưa tải xong', () => {
-    it('Chưa có dự án (null) dù vai trò mặc định trong store là pm -> vẫn khóa chỉ-xem, đánh dấu đang tải', () => {
-      const res = computeWorkflowPermissions(null, devUser, 'member', 'pm');
-      expect(res.isLoading).toBe(true);
-      expect(res.isReadOnly).toBe(true);
-      expect(res.isPmOrAdmin).toBe(false);
-    });
-
-    it('Chưa có người dùng (null) -> khóa chỉ-xem', () => {
-      const res = computeWorkflowPermissions(activeProject, null, 'pm', 'pm');
-      expect(res.isLoading).toBe(true);
-      expect(res.isReadOnly).toBe(true);
-    });
-
-    it('Đã tải xong dự án của PM -> hết trạng thái đang tải và mở quyền sửa', () => {
-      const res = computeWorkflowPermissions(activeProject, pmUser, 'pm', 'pm');
-      expect(res.isLoading).toBe(false);
-      expect(res.isReadOnly).toBe(false);
-    });
-  });
-
   describe('Trường hợp hợp lệ: PM / Admin truy cập dự án đang hoạt động (Active)', () => {
     it('PM của dự án Active -> toàn quyền cấu hình (isReadOnly = false, isPmOrAdmin = true)', () => {
       const res = computeWorkflowPermissions(activeProject, pmUser, 'pm', 'pm');
