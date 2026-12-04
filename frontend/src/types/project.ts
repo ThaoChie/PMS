@@ -14,6 +14,7 @@ export interface ProjectInvitation {
   projectId?: string;
   projectName?: string;
   projectKey?: string;
+  projectStatus?: string;
   email: string;
   role: Role;
   inviter?: User;

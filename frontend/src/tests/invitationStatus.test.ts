@@ -144,6 +144,25 @@ describe('buildDeepLinkInviteBanner', () => {
     expect(banner?.description).toContain('Thị Thanh Xuân Lại');
   });
 
+  it('hiển thị thông báo rõ ràng khi dự án đã đóng (projectStatus = CLOSED)', () => {
+    const banner = buildDeepLinkInviteBanner({
+      invitation: {
+        id: '133',
+        projectName: 'Test Đóng Dự Án',
+        projectStatus: 'CLOSED',
+        email: '23110309@st.vju.ac.vn',
+        role: 'member',
+        status: 'CANCELLED',
+      },
+      nowMs: NOW,
+    });
+
+    expect(banner).not.toBeNull();
+    expect(banner?.tone).toBe('warning');
+    expect(banner?.title).toContain('đã đóng');
+    expect(banner?.description).toContain('không còn hiệu lực');
+  });
+
   it('hiển thị cảnh báo khi trình duyệt đang đăng nhập tài khoản khác với email được mời (403)', () => {
     const banner = buildDeepLinkInviteBanner({
       errorCode: 'FORBIDDEN',

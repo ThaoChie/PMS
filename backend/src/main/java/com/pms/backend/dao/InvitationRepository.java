@@ -19,6 +19,8 @@ public interface InvitationRepository extends JpaRepository<Invitation, Long> {
     @EntityGraph(attributePaths = {"project", "invitedBy"})
     List<Invitation> findByProjectId(Long projectId);
 
+    List<Invitation> findByProjectIdAndStatus(Long projectId, InvitationStatus status);
+
     @EntityGraph(attributePaths = {"project", "invitedBy"})
     List<Invitation> findByEmailIgnoreCaseAndStatus(String email, InvitationStatus status);
 

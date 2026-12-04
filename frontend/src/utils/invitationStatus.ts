@@ -49,9 +49,12 @@ const HAS_EXPLICIT_TZ_REGEX = /(?:Z|[+-]\d{2}:\d{2})$/i;
  * tránh lệch 7 tiếng giữa `LocalDateTime` (UTC trên server) và giờ trình duyệt GMT+7.
  */
 export function normalizeInvitationStatus(
-  inv: Pick<ProjectInvitation, 'status' | 'expiresAt'>,
+  inv: Pick<ProjectInvitation, 'status' | 'expiresAt' | 'projectStatus'>,
   nowMs: number = Date.now(),
 ): Exclude<InviteCardState, 'NONE'> {
+  if (inv.projectStatus === 'CLOSED' && inv.status === 'PENDING') {
+    return 'CANCELLED';
+  }
   if (inv.status === 'PENDING' && inv.expiresAt && HAS_EXPLICIT_TZ_REGEX.test(inv.expiresAt.trim())) {
     const exp = Date.parse(inv.expiresAt);
     if (!Number.isNaN(exp) && exp < nowMs) {
@@ -93,6 +96,15 @@ function buildBannerFromResolvedInvitation(
 
   const projectLabel = invitation.projectName ? `"${invitation.projectName}"` : 'này';
   const inviterLabel = invitation.inviterName ? ` (${invitation.inviterName})` : '';
+
+  if (invitation.projectStatus === 'CLOSED' && (status === 'CANCELLED' || status === 'PENDING')) {
+    return {
+      tone: 'warning',
+      title: `Dự án ${projectLabel} đã đóng`,
+      description: `Dự án ${projectLabel} đã đóng nên lời mời tham gia không còn hiệu lực.`,
+      projectName: invitation.projectName,
+    };
+  }
 
   switch (status) {
     case 'CANCELLED':

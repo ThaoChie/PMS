@@ -304,4 +304,43 @@ public class InvitationLifecycleAndSpamProtectionTest {
                 eq(invitee)
         );
     }
+
+    @Test
+    @DisplayName("Closed project: getMyInvitations ẩn lời mời, DTO chuyển CANCELLED, accept/decline báo PROJECT_CLOSED")
+    public void testClosedProjectInvitationsAreExcludedAndBlocked() {
+        Project closedProject = new Project();
+        closedProject.setId(200L);
+        closedProject.setName("Test Đóng Dự Án");
+        closedProject.setProjectKey("TDA");
+        closedProject.setStatus(com.pms.backend.enu.ProjectStatus.CLOSED);
+
+        Invitation inv = new Invitation();
+        inv.setId(201L);
+        inv.setProject(closedProject);
+        inv.setEmail("laivannguyen75tb@gmail.com");
+        inv.setRole(ProjectRole.MEMBER);
+        inv.setStatus(InvitationStatus.PENDING);
+        inv.setExpiresAt(LocalDateTime.now().plusDays(7));
+
+        when(invitationRepository.findByEmailIgnoreCaseAndStatus("laivannguyen75tb@gmail.com", InvitationStatus.PENDING))
+                .thenReturn(List.of(inv));
+        assertTrue(invitationService.getMyInvitations("laivannguyen75tb@gmail.com").isEmpty());
+
+        InvitationResponse dto = InvitationResponse.from(inv);
+        assertEquals("CLOSED", dto.getProjectStatus());
+        assertEquals("CANCELLED", dto.getStatus());
+
+        User invitee = new User();
+        invitee.setId(99L);
+        invitee.setEmail("laivannguyen75tb@gmail.com");
+
+        when(invitationRepository.findById(201L)).thenReturn(Optional.of(inv));
+        BusinessException acceptEx = assertThrows(BusinessException.class, () ->
+                invitationService.acceptInvitation(201L, invitee));
+        assertEquals(ErrorCode.PROJECT_CLOSED, acceptEx.getErrorCode());
+
+        BusinessException declineEx = assertThrows(BusinessException.class, () ->
+                invitationService.declineInvitation(201L, invitee));
+        assertEquals(ErrorCode.PROJECT_CLOSED, declineEx.getErrorCode());
+    }
 }

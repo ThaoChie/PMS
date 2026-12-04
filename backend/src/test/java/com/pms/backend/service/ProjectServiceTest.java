@@ -3,16 +3,19 @@ package com.pms.backend.service;
 import com.pms.backend.service.impl.*;
 import com.pms.backend.service.interfaces.*;
 
+import com.pms.backend.dao.InvitationRepository;
 import com.pms.backend.dao.IssueRepository;
 import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.dao.ProjectRepository;
 import com.pms.backend.dao.UserRepository;
 import com.pms.backend.dto.CreateProjectRequest;
 import com.pms.backend.dto.ProjectResponse;
+import com.pms.backend.enu.InvitationStatus;
 import com.pms.backend.enu.ProjectStatus;
 import com.pms.backend.exception.BusinessException;
 import com.pms.backend.exception.ForbiddenException;
 import com.pms.backend.hibernateDao.ProjectListHibernateDao;
+import com.pms.backend.model.Invitation;
 import com.pms.backend.model.Project;
 import com.pms.backend.model.User;
 import com.pms.backend.security.ProjectSecurity;
@@ -43,6 +46,9 @@ public class ProjectServiceTest {
 
     @Mock
     private IssueRepository issueRepository;
+
+    @Mock
+    private InvitationRepository invitationRepository;
 
     @Mock
     private ProjectListHibernateDao projectListHibernateDao;
@@ -180,5 +186,37 @@ public class ProjectServiceTest {
         when(projectRepository.existsByProjectKeyIgnoreCase("QLDA")).thenReturn(false);
         String suggested = projectService.suggestProjectKey("Quản lý dự án");
         assertEquals("QLDA", suggested);
+    }
+
+    @Test
+    public void testCloseProject_CancelsPendingInvitations() {
+        Project project = new Project();
+        project.setId(50L);
+        project.setName("Test Đóng Dự Án");
+        project.setProjectKey("TDA");
+        project.setStatus(ProjectStatus.ACTIVE);
+
+        Invitation pending1 = new Invitation();
+        pending1.setId(1L);
+        pending1.setProject(project);
+        pending1.setStatus(InvitationStatus.PENDING);
+
+        Invitation pending2 = new Invitation();
+        pending2.setId(2L);
+        pending2.setProject(project);
+        pending2.setStatus(InvitationStatus.PENDING);
+
+        when(projectRepository.findById(50L)).thenReturn(java.util.Optional.of(project));
+        when(projectRepository.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(invitationRepository.findByProjectIdAndStatus(50L, InvitationStatus.PENDING))
+                .thenReturn(List.of(pending1, pending2));
+
+        ProjectResponse res = projectService.closeProject(50L);
+
+        assertEquals(ProjectStatus.CLOSED, project.getStatus());
+        assertEquals("CLOSED", res.getStatus());
+        assertEquals(InvitationStatus.CANCELLED, pending1.getStatus());
+        assertEquals(InvitationStatus.CANCELLED, pending2.getStatus());
+        verify(invitationRepository, times(1)).saveAll(List.of(pending1, pending2));
     }
 }

@@ -113,12 +113,9 @@ public class ProjectSecurity {
         return hasRole(projectId, "PM");
     }
 
-    // Kiểm tra quyền mời thành viên: Cho phép PM, Admin, Creator hoặc bất kỳ thành viên nào của dự án
+    // Kiểm tra quyền mời thành viên: Chỉ cho phép PM, Admin hoặc Creator
     public boolean canInviteMember(Long projectId) {
-        if (isPmOrAdmin(projectId)) {
-            return true;
-        }
-        return isMember(projectId);
+        return isPmOrAdmin(projectId);
     }
 
     public boolean canManageCustomFields(Long projectId) {

@@ -168,15 +168,29 @@ public class ProjectSecurityEdgeCaseTest {
     }
 
     @Test
-    public void testCanInviteMember_WhenProjectMember_ReturnsTrue() {
+    public void testCanInviteMember_WhenNonPmMember_ReturnsFalse() {
         mockAuthUser(30L, "member@epms.com");
 
+        for (ProjectRole role : List.of(ProjectRole.DEVELOPER, ProjectRole.QA, ProjectRole.MEMBER, ProjectRole.VIEWER)) {
+            ProjectMember member = new ProjectMember();
+            member.setRole(role);
+
+            when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
+            when(memberRepository.findByProjectIdAndUserId(1L, 30L)).thenReturn(Optional.of(member));
+
+            assertFalse(projectSecurity.canInviteMember(1L), "Role " + role + " should not be allowed to invite members");
+        }
+    }
+
+    @Test
+    public void testCanInviteMember_WhenPmMember_ReturnsTrue() {
+        mockAuthUser(31L, "pm@epms.com");
+
         ProjectMember member = new ProjectMember();
-        member.setRole(ProjectRole.MEMBER);
+        member.setRole(ProjectRole.PM);
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
-        when(memberRepository.findByProjectIdAndUserId(1L, 30L)).thenReturn(Optional.of(member));
-        when(memberRepository.existsByProjectIdAndUserId(1L, 30L)).thenReturn(true);
+        when(memberRepository.findByProjectIdAndUserId(1L, 31L)).thenReturn(Optional.of(member));
 
         assertTrue(projectSecurity.canInviteMember(1L));
     }
@@ -187,7 +201,6 @@ public class ProjectSecurityEdgeCaseTest {
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
         when(memberRepository.findByProjectIdAndUserId(1L, 40L)).thenReturn(Optional.empty());
-        when(memberRepository.existsByProjectIdAndUserId(1L, 40L)).thenReturn(false);
 
         assertFalse(projectSecurity.canInviteMember(1L));
     }

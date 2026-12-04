@@ -20,6 +20,7 @@ import { runR7 } from './tests/r7-kanban-transition-modal-lifecycle.test.js';
 import { runR8 } from './tests/r8-issue-list-project-reset-empty-type-status-priority.test.js';
 import { runR9 } from './tests/r9-issue-list-uc011-filters-and-sort.test.js';
 import { runR10 } from './tests/r10-issue-list-export-and-permissions.test.js';
+import { runR11 } from './tests/r11-invitation-rbac-and-closed-project.test.js';
 
 const ALL_SCENARIOS = [
   {
@@ -71,6 +72,11 @@ const ALL_SCENARIOS = [
     id: 'R10',
     name: 'IssueList: Xuất CSV báo lỗi đúng (không fallback sai), đóng menu Export khi Esc/click ngoài & khóa nút + dự án đóng/thiếu quyền',
     fn: runR10,
+  },
+  {
+    id: 'R11',
+    name: 'Lời mời dự án: Chặn thành viên thường gửi/xem lời mời (403) & tự hủy/ẩn lời mời khi đóng dự án',
+    fn: runR11,
   },
 ];
 

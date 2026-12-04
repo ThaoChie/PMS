@@ -12,6 +12,7 @@ import com.pms.backend.enu.ErrorCode;
 import com.pms.backend.enu.InvitationStatus;
 import com.pms.backend.enu.NotificationType;
 import com.pms.backend.enu.ProjectRole;
+import com.pms.backend.enu.ProjectStatus;
 import com.pms.backend.exception.BusinessException;
 import com.pms.backend.exception.ResourceNotFoundException;
 import com.pms.backend.exception.ValidationException;
@@ -207,6 +208,7 @@ public class InvitationServiceImpl implements IInvitationService {
         return invitationRepository.findByEmailIgnoreCaseAndStatus(userEmail.trim(), InvitationStatus.PENDING)
                 .stream()
                 .filter(inv -> inv.getExpiresAt() == null || !inv.getExpiresAt().isBefore(now))
+                .filter(inv -> inv.getProject() == null || inv.getProject().getStatus() != ProjectStatus.CLOSED)
                 .toList();
     }
 
@@ -242,6 +244,11 @@ public class InvitationServiceImpl implements IInvitationService {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền thao tác trên lời mời này");
         }
 
+        Project project = invitation.getProject();
+        if (project != null && project.getStatus() == ProjectStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng, lời mời tham gia không còn hiệu lực");
+        }
+
         if (invitation.getStatus() == InvitationStatus.CANCELLED) {
             throw new BusinessException(ErrorCode.CONFLICT, "Lời mời này đã được quản lý dự án thu hồi");
         }
@@ -255,7 +262,6 @@ public class InvitationServiceImpl implements IInvitationService {
             throw new BusinessException("Lời mời này đã hết hạn");
         }
 
-        Project project = invitation.getProject();
         projectSecurity.assertProjectWritable(project.getId());
 
         if (!memberRepository.existsByProjectIdAndUserId(project.getId(), user.getId())) {
@@ -292,6 +298,10 @@ public class InvitationServiceImpl implements IInvitationService {
 
         if (!invitation.getEmail().equalsIgnoreCase(user.getEmail())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền thao tác trên lời mời này");
+        }
+
+        if (invitation.getProject() != null && invitation.getProject().getStatus() == ProjectStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng, lời mời tham gia không còn hiệu lực");
         }
 
         if (invitation.getStatus() != InvitationStatus.PENDING) {

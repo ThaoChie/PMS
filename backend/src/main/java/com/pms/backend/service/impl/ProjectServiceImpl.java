@@ -2,6 +2,7 @@ package com.pms.backend.service.impl;
 
 import com.pms.backend.exception.BusinessException;
 import com.pms.backend.exception.ResourceNotFoundException;
+import com.pms.backend.dao.InvitationRepository;
 import com.pms.backend.dao.IssueRepository;
 import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.dao.ProjectRepository;
@@ -12,9 +13,11 @@ import com.pms.backend.dto.MemberResponse;
 import com.pms.backend.dto.ProjectResponse;
 import com.pms.backend.dto.UpdateProjectRequest;
 import com.pms.backend.enu.ErrorCode;
+import com.pms.backend.enu.InvitationStatus;
 import com.pms.backend.enu.ProjectRole;
 import com.pms.backend.enu.ProjectStatus;
 import com.pms.backend.hibernateDao.ProjectListHibernateDao;
+import com.pms.backend.model.Invitation;
 import com.pms.backend.model.Project;
 import com.pms.backend.model.ProjectMember;
 import com.pms.backend.model.User;
@@ -52,6 +55,7 @@ public class ProjectServiceImpl implements IProjectService {
     private final IInvitationService invitationService;
     private final IAuditService auditService;
     private final ProjectSecurity projectSecurity;
+    private final InvitationRepository invitationRepository;
 
     public ProjectServiceImpl(ProjectRepository projectRepository,
                               ProjectMemberRepository projectMemberRepository,
@@ -61,7 +65,8 @@ public class ProjectServiceImpl implements IProjectService {
                               IDefaultWorkflowSeeder defaultWorkflowSeeder,
                               IInvitationService invitationService,
                               IAuditService auditService,
-                              ProjectSecurity projectSecurity) {
+                              ProjectSecurity projectSecurity,
+                              InvitationRepository invitationRepository) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.userRepository = userRepository;
@@ -71,6 +76,7 @@ public class ProjectServiceImpl implements IProjectService {
         this.invitationService = invitationService;
         this.auditService = auditService;
         this.projectSecurity = projectSecurity;
+        this.invitationRepository = invitationRepository;
     }
 
     @Transactional
@@ -350,6 +356,16 @@ public class ProjectServiceImpl implements IProjectService {
 
         project.setStatus(ProjectStatus.CLOSED);
         project = projectRepository.save(project);
+
+        if (invitationRepository != null) {
+            List<Invitation> pendingInvitations = invitationRepository.findByProjectIdAndStatus(projectId, InvitationStatus.PENDING);
+            if (pendingInvitations != null && !pendingInvitations.isEmpty()) {
+                for (Invitation inv : pendingInvitations) {
+                    inv.setStatus(InvitationStatus.CANCELLED);
+                }
+                invitationRepository.saveAll(pendingInvitations);
+            }
+        }
 
         auditService.log("CLOSE_PROJECT", "PROJECT", project.getId(), project.getId(), "Status: ACTIVE", "Status: CLOSED");
 
