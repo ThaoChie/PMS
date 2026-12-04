@@ -584,6 +584,7 @@ export default function IssueDetailPage({
                 subtasks={issue.subtasks}
                 issueKey={issue.key}
                 issueType={issue.type}
+                projectId={issue.projectId}
                 projectMembers={projectMembers}
                 canEdit={true}
                 canDeleteSubtask={isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask)}

@@ -174,6 +174,7 @@ public class IssueController {
                 request.getSummary(),
                 request.getAssigneeId(),
                 request.getDueDate(),
+                request.getCustomFields(),
                 getCurrentUser()
         ));
     }

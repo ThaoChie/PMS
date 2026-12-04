@@ -224,8 +224,8 @@ public class IssueServiceImpl implements IIssueService {
             watcherService.watchIssue(saved, currentUser);
         }
 
-        if (customFieldService != null && request.getCustomFields() != null) {
-            customFieldService.validateAndSaveIssueCustomFields(saved, request.getCustomFields());
+        if (customFieldService != null) {
+            customFieldService.validateAndSaveIssueCustomFields(saved, request.getCustomFields(), true);
         }
 
         IssueResponse res = IssueResponse.from(saved);
@@ -381,7 +381,7 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         if (customFieldService != null && request.getCustomFields() != null) {
-            customFieldService.validateAndSaveIssueCustomFields(issue, request.getCustomFields());
+            customFieldService.validateAndSaveIssueCustomFields(issue, request.getCustomFields(), false);
         }
 
         Issue saved = issueRepository.save(issue);
@@ -523,6 +523,11 @@ public class IssueServiceImpl implements IIssueService {
 
     @Transactional
     public SubtaskResponse createSubtask(String issueKey, String summary, Long assigneeId, LocalDate dueDate, User currentUser) {
+        return createSubtask(issueKey, summary, assigneeId, dueDate, null, currentUser);
+    }
+
+    @Transactional
+    public SubtaskResponse createSubtask(String issueKey, String summary, Long assigneeId, LocalDate dueDate, Map<String, String> customFields, User currentUser) {
         Issue parent = findIssue(issueKey);
 
         projectSecurity.assertProjectWritable(parent.getProject());
@@ -547,6 +552,7 @@ public class IssueServiceImpl implements IIssueService {
         req.setParentId(parent.getId());
         req.setAssigneeId(assigneeId);
         req.setDueDate(dueDate);
+        req.setCustomFields(customFields);
 
         IssueResponse res = createIssue(parent.getProject().getId(), req, currentUser);
         SubtaskResponse stRes = new SubtaskResponse();

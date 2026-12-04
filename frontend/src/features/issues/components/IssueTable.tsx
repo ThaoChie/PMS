@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ChevronUp, ChevronDown, Plus, CornerDownRight, X, Loader2 } from 'lucide-react';
-import type { Issue, IssueType, Project, User } from '../../../types';
+import type { Issue, IssueType, Project, User, CustomField } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
 import SoftTooltip from '../../../components/common/SoftTooltip';
+import CustomFieldsFormSection from './CustomFieldsFormSection';
 import { issueService } from '../../../services/issueService';
+import { customFieldService } from '../../../services/customFieldService';
 import {
   getMissingQuickSubtaskFieldError,
   isQuickSubtaskFormValid,
@@ -232,13 +234,41 @@ export default function IssueTable({
     setAddingSubtaskFor(null);
   }, [projectId]);
 
+  const [requiredCustomFields, setRequiredCustomFields] = useState<CustomField[]>([]);
+  const [subtaskCustomFieldValues, setSubtaskCustomFieldValues] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!projectId) {
+      setRequiredCustomFields([]);
+      return;
+    }
+    let active = true;
+    customFieldService
+      .getCustomFields(projectId)
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setRequiredCustomFields(list.filter((cf) => cf.required));
+      })
+      .catch(() => {
+        if (active) setRequiredCustomFields([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
   const statusCategoryByName = useMemo(() => buildStatusCategoryMap(statuses), [statuses]);
 
-  const isQuickSubtaskValid = isQuickSubtaskFormValid({
-    summary: subtaskSummary,
-    assigneeId: subtaskAssignee,
-    dueDate: subtaskDueDate,
-  });
+  const isQuickSubtaskValid = isQuickSubtaskFormValid(
+    {
+      summary: subtaskSummary,
+      assigneeId: subtaskAssignee,
+      dueDate: subtaskDueDate,
+    },
+    requiredCustomFields,
+    subtaskCustomFieldValues,
+  );
 
   function SortIcon({ field }: { field: SortField }) {
     if (sortField !== field) return <ChevronUp className="w-3 h-3 text-[#D1D1D3]" />;
@@ -279,16 +309,21 @@ export default function IssueTable({
     setSubtaskType('Sub-task');
     setSubtaskAssignee('');
     setSubtaskDueDate('');
+    setSubtaskCustomFieldValues({});
     setSubtaskError(null);
   }
 
   async function handleCreateSubtask(parentIssue: Issue) {
     if (!projectId) return;
-    const validationError = getMissingQuickSubtaskFieldError({
-      summary: subtaskSummary,
-      assigneeId: subtaskAssignee,
-      dueDate: subtaskDueDate,
-    });
+    const validationError = getMissingQuickSubtaskFieldError(
+      {
+        summary: subtaskSummary,
+        assigneeId: subtaskAssignee,
+        dueDate: subtaskDueDate,
+      },
+      requiredCustomFields,
+      subtaskCustomFieldValues,
+    );
     if (validationError) {
       setSubtaskError(validationError);
       return;
@@ -298,11 +333,14 @@ export default function IssueTable({
     setSubtaskError(null);
     try {
       const isEpic = parentIssue.type?.toUpperCase() === 'EPIC';
+      const customFieldsPayload =
+        requiredCustomFields.length > 0 ? subtaskCustomFieldValues : undefined;
       if (subtaskType === 'Sub-task') {
         await issueService.createSubtask(parentIssue.key || parentIssue.id, {
           summary: subtaskSummary.trim(),
           assigneeId: subtaskAssignee,
           dueDate: subtaskDueDate,
+          ...(customFieldsPayload ? { customFields: customFieldsPayload } : {}),
         });
       } else {
         const typeToSend: IssueType = subtaskType === 'Bug' ? 'BUG' : 'TASK';
@@ -314,12 +352,14 @@ export default function IssueTable({
           dueDate: subtaskDueDate,
           epicId: isEpic ? Number(parentIssue.id) : undefined,
           parentId: !isEpic ? Number(parentIssue.id) : undefined,
+          ...(customFieldsPayload ? { customFields: customFieldsPayload } : {}),
         });
       }
 
       setSubtaskSummary('');
       setSubtaskAssignee('');
       setSubtaskDueDate('');
+      setSubtaskCustomFieldValues({});
       setSubtaskError(null);
       setAddingSubtaskFor(null);
       setExpandedKeys((prev) => new Set(prev).add(parentIssue.key || parentIssue.id));
@@ -771,6 +811,18 @@ export default function IssueTable({
                                 </button>
                               </div>
                             </div>
+
+                            {requiredCustomFields.length > 0 && (
+                              <CustomFieldsFormSection
+                                fields={requiredCustomFields}
+                                values={subtaskCustomFieldValues}
+                                onChange={(key, val) => {
+                                  setSubtaskCustomFieldValues((prev) => ({ ...prev, [key]: val }));
+                                  if (subtaskError) setSubtaskError(null);
+                                }}
+                                compact
+                              />
+                            )}
                           </div>
                         </div>
                       </td>

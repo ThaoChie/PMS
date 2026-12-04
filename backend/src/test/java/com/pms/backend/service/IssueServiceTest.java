@@ -271,7 +271,7 @@ public class IssueServiceTest {
         assertEquals("To Do", res.getStatus());
         verify(statusRepository).findFirstByProjectIdAndIsInitialTrueOrderByPositionAscIdAsc(1L);
         verify(statusRepository, never()).findByProjectIdAndIsInitialTrue(anyLong());
-        verify(mockCustomFieldService).validateAndSaveIssueCustomFields(any(Issue.class), eq(req.getCustomFields()));
+        verify(mockCustomFieldService).validateAndSaveIssueCustomFields(any(Issue.class), eq(req.getCustomFields()), eq(true));
         verify(mockCustomFieldService).getIssueCustomFields(99L, 1L);
     }
 

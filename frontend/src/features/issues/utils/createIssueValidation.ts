@@ -69,6 +69,8 @@ export interface QuickSubtaskFormFields {
  */
 export function getMissingQuickSubtaskFieldError(
   form: QuickSubtaskFormFields,
+  customFields: CustomField[] = [],
+  customFieldValues: Record<string, string> = {},
 ): string | null {
   if (!form.summary || !form.summary.trim()) {
     return 'Vui lòng nhập tiêu đề công việc con.';
@@ -79,9 +81,18 @@ export function getMissingQuickSubtaskFieldError(
   if (!form.dueDate || !form.dueDate.trim()) {
     return 'Vui lòng chọn hạn chót.';
   }
+  for (const cf of customFields) {
+    if (cf.required && !isCustomFieldValueFilled(cf, customFieldValues[cf.fieldKey])) {
+      return `Trường "${cf.name}" là bắt buộc.`;
+    }
+  }
   return null;
 }
 
-export function isQuickSubtaskFormValid(form: QuickSubtaskFormFields): boolean {
-  return getMissingQuickSubtaskFieldError(form) === null;
+export function isQuickSubtaskFormValid(
+  form: QuickSubtaskFormFields,
+  customFields: CustomField[] = [],
+  customFieldValues: Record<string, string> = {},
+): boolean {
+  return getMissingQuickSubtaskFieldError(form, customFields, customFieldValues) === null;
 }

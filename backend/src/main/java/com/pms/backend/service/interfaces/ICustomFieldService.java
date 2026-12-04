@@ -18,4 +18,7 @@ public interface ICustomFieldService {
 
     List<CustomFieldValueDto> getIssueCustomFields(Long issueId, Long projectId);
     void validateAndSaveIssueCustomFields(Issue issue, Map<String, String> values);
+    default void validateAndSaveIssueCustomFields(Issue issue, Map<String, String> values, boolean requireAllRequiredFields) {
+        validateAndSaveIssueCustomFields(issue, values);
+    }
 }

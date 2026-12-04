@@ -194,6 +194,12 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
     @Override
     @Transactional
     public void validateAndSaveIssueCustomFields(Issue issue, Map<String, String> values) {
+        validateAndSaveIssueCustomFields(issue, values, false);
+    }
+
+    @Override
+    @Transactional
+    public void validateAndSaveIssueCustomFields(Issue issue, Map<String, String> values, boolean requireAllRequiredFields) {
         if (issue == null || issue.getProject() == null) return;
         Long projectId = issue.getProject().getId();
         List<ProjectCustomField> definitions = customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(projectId);
@@ -202,20 +208,21 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         Map<String, String> safeValues = values != null ? values : Collections.emptyMap();
 
         for (ProjectCustomField def : definitions) {
+            boolean hasKeyInPayload = safeValues.containsKey(def.getFieldKey())
+                    || safeValues.containsKey(String.valueOf(def.getId()));
             String submittedVal = safeValues.get(def.getFieldKey());
             if (submittedVal == null) {
                 submittedVal = safeValues.get(String.valueOf(def.getId()));
             }
 
-            // Validation rules
-            if (Boolean.TRUE.equals(def.getRequired())) {
-                if (!StringUtils.hasText(submittedVal)) {
-                    // Check if already has value in DB
-                    List<IssueCustomFieldValue> existingList = customFieldValueRepository.findAllByIssueIdAndFieldIdOrderByIdAsc(issue.getId(), def.getId());
-                    boolean hasExisting = existingList.stream().anyMatch(v -> StringUtils.hasText(v.getFieldValue()));
-                    if (!hasExisting) {
-                        throw new ValidationException("Trường '" + def.getName() + "' là bắt buộc");
-                    }
+            // Validation rules:
+            // - On create (requireAllRequiredFields=true), every required field must have a non-empty value.
+            // - On partial update (requireAllRequiredFields=false), only reject if the caller explicitly submitted
+            //   an empty value for a required field (clearing it), so editing one field is never deadlocked by
+            //   another empty required field on a legacy issue or quick-created subtask.
+            if (Boolean.TRUE.equals(def.getRequired()) && !StringUtils.hasText(submittedVal)) {
+                if (requireAllRequiredFields || hasKeyInPayload) {
+                    throw new ValidationException("Trường '" + def.getName() + "' là bắt buộc");
                 }
             }
 

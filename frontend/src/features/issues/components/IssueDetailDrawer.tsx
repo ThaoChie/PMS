@@ -5,9 +5,10 @@ import { workflowService } from '../../../services/workflowService';
 import { memberService } from '../../../services/memberService';
 import { useProjectStore } from '../../../store/projectStore';
 import { mapUserResponseToUser } from '../../../store/authStore';
-import type { Role, Issue } from '../../../types';
+import type { Role, Issue, CustomField } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
 import AttributesPanel from './AttributesPanel';
+import CustomFieldsFormSection from './CustomFieldsFormSection';
 import SubtaskSection from './SubtaskSection';
 import LinkedIssuesSection from './LinkedIssuesSection';
 import AttachmentSection from './AttachmentSection';
@@ -85,6 +86,7 @@ export default function IssueDetailDrawer({
     estimates: '',
     environment: '',
   });
+  const [editCustomFields, setEditCustomFields] = useState<Record<string, string>>({});
 
   // Direct inline editing states
   const [editingSummary, setEditingSummary] = useState(false);
@@ -335,6 +337,11 @@ export default function IssueDetailDrawer({
       estimates: issue.estimates || '',
       environment: issue.environment || '',
     });
+    const cfMap: Record<string, string> = {};
+    (issue.customFields || []).forEach((cf) => {
+      cfMap[cf.fieldKey] = cf.value || '';
+    });
+    setEditCustomFields(cfMap);
     setIsEditing(true);
   }
 
@@ -356,6 +363,7 @@ export default function IssueDetailDrawer({
         clearDueDate: !editForm.dueDate,
         environment: editForm.environment ? editForm.environment.trim() : null,
         estimates: editForm.estimates ? editForm.estimates.trim() : null,
+        ...(issue.customFields && issue.customFields.length > 0 ? { customFields: editCustomFields } : {}),
         version: issue.version,
       };
 
@@ -760,6 +768,28 @@ export default function IssueDetailDrawer({
               </div>
             </div>
 
+            {issue.customFields && issue.customFields.length > 0 && (
+              <CustomFieldsFormSection
+                title="Trường tùy chỉnh"
+                fields={issue.customFields.map(
+                  (cf): CustomField => ({
+                    id: Number(cf.fieldId || 0),
+                    projectId: Number(issue.projectId || 0),
+                    name: cf.fieldName || cf.fieldKey,
+                    fieldKey: cf.fieldKey,
+                    type: (cf.type as CustomField['type']) || 'TEXT',
+                    required: Boolean(cf.required),
+                    options: cf.options,
+                    position: 0,
+                  }),
+                )}
+                values={editCustomFields}
+                onChange={(key, val) =>
+                  setEditCustomFields((prev) => ({ ...prev, [key]: val }))
+                }
+              />
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-4 border-t border-[#E5E5E7]">
               <button
                 type="button"
@@ -871,6 +901,7 @@ export default function IssueDetailDrawer({
               subtasks={issue.subtasks}
               issueKey={issue.key}
               issueType={issue.type}
+              projectId={issue.projectId}
               projectMembers={projectMembers}
               canEdit={true}
               canDeleteSubtask={isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask)}

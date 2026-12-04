@@ -129,7 +129,7 @@ export const issueService = {
 
   async createSubtask(
     issueKey: string,
-    data: { summary: string; assigneeId?: string; dueDate?: string },
+    data: { summary: string; assigneeId?: string; dueDate?: string; customFields?: Record<string, string> },
   ): Promise<ApiResponse<SubTask>> {
     const res = await axiosClient.post<any, ApiResponse<SubTask>>(`/issues/${issueKey}/subtasks`, data);
     notifyIssueChanged({ issueKey, action: 'update' });

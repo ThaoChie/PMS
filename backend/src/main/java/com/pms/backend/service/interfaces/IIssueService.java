@@ -23,6 +23,9 @@ public interface IIssueService {
     void setEpic(String issueKey, String epicKey, User currentUser);
     SubtaskResponse createSubtask(String issueKey, String summary, Long assigneeId, User currentUser);
     SubtaskResponse createSubtask(String issueKey, String summary, Long assigneeId, LocalDate dueDate, User currentUser);
+    default SubtaskResponse createSubtask(String issueKey, String summary, Long assigneeId, LocalDate dueDate, java.util.Map<String, String> customFields, User currentUser) {
+        return createSubtask(issueKey, summary, assigneeId, dueDate, currentUser);
+    }
     AttachmentResponse uploadAttachment(String issueKey, MultipartFile file, User currentUser);
     void deleteAttachment(String issueKey, Long attachmentId, User currentUser);
     List<IssueStatusHistoryResponse> getIssueHistory(String issueKey);

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckSquare, Plus, Loader2, UserMinus, Trash2 } from 'lucide-react';
-import type { SubTask } from '../../../types';
+import type { SubTask, CustomField } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
 import ConfirmModal from '../../../components/common/ConfirmModal';
+import CustomFieldsFormSection from './CustomFieldsFormSection';
 import { issueService } from '../../../services/issueService';
+import { customFieldService } from '../../../services/customFieldService';
 import { toast } from '../../../store/toastStore';
 import {
   getMissingQuickSubtaskFieldError,
@@ -15,6 +17,7 @@ interface SubtaskSectionProps {
   subtasks?: SubTask[];
   issueKey: string;
   issueType?: string;
+  projectId?: string;
   projectMembers?: Array<{ id: string; name: string }>;
   canEdit?: boolean;
   canDeleteSubtask?: boolean;
@@ -26,6 +29,7 @@ export default function SubtaskSection({
   subtasks = [],
   issueKey,
   issueType,
+  projectId,
   projectMembers = [],
   canEdit = true,
   canDeleteSubtask = false,
@@ -40,12 +44,39 @@ export default function SubtaskSection({
   const [error, setError] = useState<string | null>(null);
   const [pendingDeleteSubtask, setPendingDeleteSubtask] = useState<SubTask | null>(null);
   const [deletingSubtask, setDeletingSubtask] = useState(false);
+  const [requiredCustomFields, setRequiredCustomFields] = useState<CustomField[]>([]);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
 
-  const isQuickSubtaskValid = isQuickSubtaskFormValid({
-    summary,
-    assigneeId,
-    dueDate,
-  });
+  useEffect(() => {
+    if (!projectId) {
+      setRequiredCustomFields([]);
+      return;
+    }
+    let active = true;
+    customFieldService
+      .getCustomFields(projectId)
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setRequiredCustomFields(list.filter((cf) => cf.required));
+      })
+      .catch(() => {
+        if (active) setRequiredCustomFields([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  const isQuickSubtaskValid = isQuickSubtaskFormValid(
+    {
+      summary,
+      assigneeId,
+      dueDate,
+    },
+    requiredCustomFields,
+    customFieldValues,
+  );
 
   const isSubtask = issueType?.toUpperCase() === 'SUB_TASK' || issueType === 'Sub-task';
 
@@ -56,11 +87,15 @@ export default function SubtaskSection({
 
   async function handleCreate(e?: React.FormEvent) {
     if (e) e.preventDefault();
-    const validationError = getMissingQuickSubtaskFieldError({
-      summary,
-      assigneeId,
-      dueDate,
-    });
+    const validationError = getMissingQuickSubtaskFieldError(
+      {
+        summary,
+        assigneeId,
+        dueDate,
+      },
+      requiredCustomFields,
+      customFieldValues,
+    );
     if (validationError) {
       setError(validationError);
       return;
@@ -73,10 +108,12 @@ export default function SubtaskSection({
         summary: summary.trim(),
         assigneeId,
         dueDate,
+        ...(requiredCustomFields.length > 0 ? { customFields: customFieldValues } : {}),
       });
       setSummary('');
       setAssigneeId('');
       setDueDate('');
+      setCustomFieldValues({});
       setIsAdding(false);
       onSubtaskCreated?.();
     } catch (err: any) {
@@ -218,6 +255,7 @@ export default function SubtaskSection({
                 setSummary('');
                 setAssigneeId('');
                 setDueDate('');
+                setCustomFieldValues({});
                 setError(null);
               }}
               className="px-2.5 py-1 text-xs text-[#6B6B70] hover:text-[#1A1A1A] rounded-md hover:bg-[#F0F0F1] transition-colors"
@@ -233,6 +271,17 @@ export default function SubtaskSection({
               <span>Tạo</span>
             </button>
           </div>
+          {requiredCustomFields.length > 0 && (
+            <CustomFieldsFormSection
+              fields={requiredCustomFields}
+              values={customFieldValues}
+              onChange={(key, val) => {
+                setCustomFieldValues((prev) => ({ ...prev, [key]: val }));
+                if (error) setError(null);
+              }}
+              compact
+            />
+          )}
         </form>
       )}
 
