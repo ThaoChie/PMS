@@ -11,6 +11,7 @@ import {
   getMissingCreateIssueFieldError,
   isCreateIssueFormValid,
 } from '../utils/createIssueValidation';
+import { parseNumberBounds, validateNumberValue } from '../../projects/utils/customFieldValidation';
 
 interface CreateIssueModalProps {
   onClose: () => void;
@@ -410,14 +411,27 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                             <span className="text-xs text-[#1A1A1A]">Đã bật / Đồng ý</span>
                           </label>
                         ) : (
-                          <input
-                            id={`cf-field-${cf.fieldKey}`}
-                            type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
-                            value={val}
-                            onChange={(e) => setCustomFieldValue(cf.fieldKey, e.target.value)}
-                            placeholder={cf.defaultValue || `Nhập ${cf.name}...`}
-                            className={inputCls}
-                          />
+                          (() => {
+                            const bounds = cf.type === 'NUMBER' ? parseNumberBounds(cf.options) : {};
+                            const numErr = cf.type === 'NUMBER' ? validateNumberValue(cf.name, val, cf.options) : null;
+                            return (
+                              <div>
+                                <input
+                                  id={`cf-field-${cf.fieldKey}`}
+                                  type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
+                                  min={bounds.min}
+                                  max={bounds.max}
+                                  value={val}
+                                  onChange={(e) => setCustomFieldValue(cf.fieldKey, e.target.value)}
+                                  placeholder={cf.defaultValue || `Nhập ${cf.name}...`}
+                                  className={inputCls}
+                                />
+                                {numErr && (
+                                  <p className="text-[10px] text-[#E53E3E] mt-1">{numErr}</p>
+                                )}
+                              </div>
+                            );
+                          })()
                         )}
                         {cf.description && (
                           <p className="text-[10px] text-[#9B9B9F] mt-1">{cf.description}</p>

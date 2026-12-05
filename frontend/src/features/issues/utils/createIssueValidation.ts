@@ -1,4 +1,5 @@
 import type { CustomField } from '../../../types';
+import { validateNumberValue } from '../../projects/utils/customFieldValidation';
 
 export interface CreateIssueFormFields {
   projectId: string | number;
@@ -41,8 +42,13 @@ export function getMissingCreateIssueFieldError(
   }
 
   for (const cf of customFields) {
-    if (cf.required && !isCustomFieldValueFilled(cf, customFieldValues[cf.fieldKey])) {
+    const rawVal = customFieldValues[cf.fieldKey];
+    if (cf.required && !isCustomFieldValueFilled(cf, rawVal)) {
       return `Trường "${cf.name}" là bắt buộc.`;
+    }
+    if (cf.type === 'NUMBER' && rawVal && rawVal.trim()) {
+      const numErr = validateNumberValue(cf.name, rawVal, cf.options);
+      if (numErr) return numErr;
     }
   }
 
@@ -82,8 +88,13 @@ export function getMissingQuickSubtaskFieldError(
     return 'Vui lòng chọn hạn chót.';
   }
   for (const cf of customFields) {
-    if (cf.required && !isCustomFieldValueFilled(cf, customFieldValues[cf.fieldKey])) {
+    const rawVal = customFieldValues[cf.fieldKey];
+    if (cf.required && !isCustomFieldValueFilled(cf, rawVal)) {
       return `Trường "${cf.name}" là bắt buộc.`;
+    }
+    if (cf.type === 'NUMBER' && rawVal && rawVal.trim()) {
+      const numErr = validateNumberValue(cf.name, rawVal, cf.options);
+      if (numErr) return numErr;
     }
   }
   return null;

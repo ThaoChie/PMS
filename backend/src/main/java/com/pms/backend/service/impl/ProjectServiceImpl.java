@@ -267,8 +267,15 @@ public class ProjectServiceImpl implements IProjectService {
 
         String before = "Name: " + project.getName() + ", Desc: " + project.getDescription() + ", Color: " + project.getColor() + ", Icon: " + project.getIcon();
 
-        if (request.getName() != null && !request.getName().isBlank()) {
-            project.setName(request.getName().trim());
+        if (request.getName() != null) {
+            String trimmedName = request.getName().trim();
+            if (trimmedName.isEmpty()) {
+                throw new ValidationException("Tên dự án không được để trống");
+            }
+            if (trimmedName.length() > 100) {
+                throw new ValidationException("Tên dự án không được vượt quá 100 ký tự");
+            }
+            project.setName(trimmedName);
         }
         if (request.getDescription() != null) {
             project.setDescription(request.getDescription().trim());

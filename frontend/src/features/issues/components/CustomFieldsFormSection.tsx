@@ -1,5 +1,6 @@
 import React from 'react';
 import type { CustomField } from '../../../types';
+import { parseNumberBounds, validateNumberValue } from '../../projects/utils/customFieldValidation';
 
 interface CustomFieldsFormSectionProps {
   fields: CustomField[];
@@ -67,13 +68,24 @@ export default function CustomFieldsFormSection({
                   <span>Có / Đã xác nhận</span>
                 </label>
               ) : (
-                <input
-                  type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
-                  value={val}
-                  onChange={(e) => onChange(cf.fieldKey, e.target.value)}
-                  placeholder={`Nhập ${cf.name.toLowerCase()}...`}
-                  className={inputCls}
-                />
+                (() => {
+                  const bounds = cf.type === 'NUMBER' ? parseNumberBounds(cf.options) : {};
+                  const numErr = cf.type === 'NUMBER' ? validateNumberValue(cf.name, val, cf.options) : null;
+                  return (
+                    <div>
+                      <input
+                        type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
+                        min={bounds.min}
+                        max={bounds.max}
+                        value={val}
+                        onChange={(e) => onChange(cf.fieldKey, e.target.value)}
+                        placeholder={`Nhập ${cf.name.toLowerCase()}...`}
+                        className={inputCls}
+                      />
+                      {numErr && <p className="text-[10px] text-[#E53E3E] mt-0.5">{numErr}</p>}
+                    </div>
+                  );
+                })()
               )}
             </div>
           );

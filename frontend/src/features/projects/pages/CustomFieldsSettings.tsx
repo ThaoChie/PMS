@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/projectStore';
 import { customFieldService } from '../../../services/customFieldService';
+import ConfirmModal from '../../../components/common/ConfirmModal';
 import type { CustomField, CustomFieldType, Role } from '../../../types';
 import {
   CUSTOM_FIELD_MAX_DESC_LENGTH,
@@ -44,11 +45,15 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Modal / Form state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingFieldId, setEditingFieldId] = useState<number | null>(null);
+  const [originalEditType, setOriginalEditType] = useState<CustomFieldType | null>(null);
+  const [pendingDeleteField, setPendingDeleteField] = useState<CustomField | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [formData, setFormData] = useState<{
     name: string;
     fieldKey: string;
@@ -94,8 +99,16 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
     setTimeout(() => setSuccessMsg(null), 3500);
   }
 
+  function closeModal() {
+    setIsModalOpen(false);
+    setModalError(null);
+    setOriginalEditType(null);
+  }
+
   function openCreateModal() {
+    if (!canEdit) return;
     setEditingFieldId(null);
+    setOriginalEditType(null);
     setFormData({
       name: '',
       fieldKey: '',
@@ -107,12 +120,14 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
       minVal: '',
       maxVal: '',
     });
-    setError(null);
+    setModalError(null);
     setIsModalOpen(true);
   }
 
   function openEditModal(field: CustomField) {
+    if (!canEdit) return;
     setEditingFieldId(field.id);
+    setOriginalEditType(field.type);
     let minVal = '';
     let maxVal = '';
     if (field.type === 'NUMBER' && field.options) {
@@ -134,7 +149,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
       minVal,
       maxVal,
     });
-    setError(null);
+    setModalError(null);
     setIsModalOpen(true);
   }
 
@@ -148,7 +163,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
   }
 
   function handleTypeChange(nextType: CustomFieldType) {
-    setError(null);
+    setModalError(null);
     setFormData((prev) => {
       if (prev.type === nextType) return prev;
       return {
@@ -164,11 +179,11 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!currentProject) return;
+    if (!currentProject || !canEdit) return;
 
     const validationErr = validateCustomFieldForm(formData, editingFieldId === null);
     if (validationErr) {
-      setError(validationErr);
+      setModalError(validationErr);
       return;
     }
 
@@ -183,7 +198,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
     }
 
     setSaving(true);
-    setError(null);
+    setModalError(null);
     try {
       if (editingFieldId !== null) {
         await customFieldService.updateCustomField(currentProject.id, editingFieldId, {
@@ -208,35 +223,33 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
         showSuccess(`Đã thêm trường "${formData.name}" thành công!`);
       }
 
-      setIsModalOpen(false);
+      closeModal();
       await loadFields();
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Không thể lưu trường tùy chỉnh');
+      setModalError(err?.response?.data?.message || err?.message || 'Không thể lưu trường tùy chỉnh');
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDelete(field: CustomField) {
-    if (!currentProject) return;
-    if (
-      !window.confirm(
-        `Bạn có chắc chắn muốn xoá trường "${field.name}" (${field.fieldKey}) không? Mọi dữ liệu đã nhập cho trường này trong các công việc sẽ bị xóa vĩnh viễn.`
-      )
-    ) {
-      return;
-    }
+  function handleDelete(field: CustomField) {
+    if (!currentProject || !canEdit) return;
+    setPendingDeleteField(field);
+  }
 
-    setSaving(true);
+  async function confirmDeleteField() {
+    if (!currentProject || !pendingDeleteField) return;
+    setDeleting(true);
     setError(null);
     try {
-      await customFieldService.deleteCustomField(currentProject.id, field.id);
-      showSuccess(`Đã xoá trường "${field.name}" thành công!`);
+      await customFieldService.deleteCustomField(currentProject.id, pendingDeleteField.id);
+      showSuccess(`Đã xoá trường "${pendingDeleteField.name}" thành công!`);
+      setPendingDeleteField(null);
       await loadFields();
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || 'Không thể xoá trường');
     } finally {
-      setSaving(false);
+      setDeleting(false);
     }
   }
 
@@ -297,12 +310,17 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-[#F0F0F1] text-[#6B6B70] border border-[#E5E5E7]">
                   {currentProject.key}
                 </span>
-                {isProjectClosed && (
+                {isProjectClosed ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
                     <Lock className="w-3 h-3 text-amber-700" />
                     Dự án đã đóng (Chỉ xem)
                   </span>
-                )}
+                ) : !canEdit ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-300">
+                    <Lock className="w-3 h-3 text-gray-600" />
+                    Chế độ chỉ xem
+                  </span>
+                ) : null}
               </div>
             </div>
           </div>
@@ -322,15 +340,22 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
           </div>
         </div>
 
-        {/* Closed Project Alert */}
-        {isProjectClosed && (
+        {/* Closed Project / Non-permitted Member Alert */}
+        {isProjectClosed ? (
           <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0 text-amber-700" />
             <span>
               Dự án này đã đóng (CLOSED). Bạn chỉ có thể xem danh sách trường tùy chỉnh, không thể thêm, chỉnh sửa hoặc xóa.
             </span>
           </div>
-        )}
+        ) : !canEdit ? (
+          <div className="mb-4 p-3 bg-[#F7F7F8] border border-[#E5E5E7] text-[#4A4A4F] rounded-lg text-xs flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-[#6B6B70]" />
+            <span>
+              Bạn đang ở <strong>chế độ chỉ xem</strong>. Chỉ Quản lý dự án (PM) hoặc thành viên được cấp quyền mới có thể thêm, chỉnh sửa hoặc xóa trường tùy chỉnh.
+            </span>
+          </div>
+        ) : null}
 
         {/* Notifications */}
         {error && (
@@ -487,7 +512,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
                   aria-label="Đóng"
                   className="w-10 h-10 flex items-center justify-center text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8] rounded-lg transition-colors"
                 >
@@ -496,9 +521,19 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
               </div>
 
               <form onSubmit={handleSave} noValidate className="p-4 sm:p-5 space-y-4">
-                {error && (
+                {modalError && (
                   <div className="p-2.5 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs">
-                    {error}
+                    {modalError}
+                  </div>
+                )}
+
+                {editingFieldId !== null && originalEditType && formData.type !== originalEditType && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+                    <span>
+                      Lưu ý: Thay đổi kiểu dữ liệu từ <strong>{getTypeLabel(originalEditType)}</strong> sang{' '}
+                      <strong>{getTypeLabel(formData.type)}</strong> có thể khiến giá trị cũ trên các công việc hiện có không tương thích với kiểu mới.
+                    </span>
                   </div>
                 )}
 
@@ -721,7 +756,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                   <button
                     id="cf-btn-cancel"
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
+                    onClick={closeModal}
                     className="px-4 py-2 min-h-[44px] border border-[#E5E5E7] rounded-lg text-xs sm:text-sm text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8] transition-colors"
                   >
                     Hủy
@@ -740,6 +775,22 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
             </div>
           </div>
         )}
+
+        <ConfirmModal
+          isOpen={Boolean(pendingDeleteField)}
+          title="Xóa trường tùy chỉnh"
+          message={
+            pendingDeleteField
+              ? `Bạn có chắc chắn muốn xoá trường "${pendingDeleteField.name}" (${pendingDeleteField.fieldKey}) không? Mọi dữ liệu đã nhập cho trường này trong các công việc sẽ bị xóa vĩnh viễn.`
+              : ''
+          }
+          confirmLabel={deleting ? 'Đang xóa…' : 'Xóa trường'}
+          isDanger
+          onConfirm={confirmDeleteField}
+          onCancel={() => {
+            if (!deleting) setPendingDeleteField(null);
+          }}
+        />
       </div>
     </div>
   );

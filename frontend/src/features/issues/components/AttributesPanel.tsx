@@ -5,6 +5,8 @@ import { isDueDateOverdue } from '../../../utils/dateUtils';
 import { isIssueDone } from '../../dashboard/dashboardStats';
 import UserAvatar from '../../../components/common/UserAvatar';
 import PriorityTag from '../../../components/common/PriorityTag';
+import { toast } from '../../../store/toastStore';
+import { parseNumberBounds, validateNumberValue } from '../../projects/utils/customFieldValidation';
 import { Paperclip, Pencil, UserMinus, Calendar, Clock, Monitor } from 'lucide-react';
 
 interface AttributesPanelProps {
@@ -365,29 +367,59 @@ export default function AttributesPanel({
                   <span className="text-xs text-[#6B6B70]">{cf.value === 'true' ? 'Đã bật' : 'Chưa bật'}</span>
                 </div>
               ) : (
-                <input
-                  type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
-                  autoFocus
-                  defaultValue={cf.value || ''}
-                  onKeyDown={async (e) => {
-                    if (e.key === 'Enter') {
-                      const val = (e.target as HTMLInputElement).value;
-                      setEditingCustomField(null);
-                      await onUpdateField('customFields', { [cf.fieldKey]: val });
-                    } else if (e.key === 'Escape') {
-                      setEditingCustomField(null);
+                (() => {
+                  const bounds = cf.type === 'NUMBER' ? parseNumberBounds(cf.options) : {};
+                  const isIncompatibleOldValue =
+                    Boolean(cf.value) &&
+                    ((cf.type === 'NUMBER' && Number.isNaN(Number(cf.value))) ||
+                      (cf.type === 'DATE' && !/^\d{4}-\d{2}-\d{2}$/.test(String(cf.value))));
+
+                  const trySaveCustomValue = async (val: string) => {
+                    if (cf.type === 'NUMBER') {
+                      const numErr = validateNumberValue(fieldName, val, cf.options);
+                      if (numErr) {
+                        toast.error(numErr);
+                        return;
+                      }
                     }
-                  }}
-                  onBlur={async (e) => {
-                    const val = e.target.value;
-                    setEditingCustomField(null);
-                    if (val !== (cf.value || '')) {
-                      await onUpdateField('customFields', { [cf.fieldKey]: val });
-                    }
-                  }}
-                  placeholder={`Nhập ${fieldName}...`}
-                  className="w-full text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-1 focus:outline-none"
-                />
+                    await onUpdateField('customFields', { [cf.fieldKey]: val });
+                  };
+
+                  return (
+                    <div className="space-y-1">
+                      <input
+                        type={cf.type === 'NUMBER' ? 'number' : cf.type === 'DATE' ? 'date' : 'text'}
+                        min={bounds.min}
+                        max={bounds.max}
+                        autoFocus
+                        defaultValue={isIncompatibleOldValue ? '' : (cf.value || '')}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Enter') {
+                            const val = (e.target as HTMLInputElement).value;
+                            setEditingCustomField(null);
+                            await trySaveCustomValue(val);
+                          } else if (e.key === 'Escape') {
+                            setEditingCustomField(null);
+                          }
+                        }}
+                        onBlur={async (e) => {
+                          const val = e.target.value;
+                          setEditingCustomField(null);
+                          if (val !== (cf.value || '') && (!isIncompatibleOldValue || val !== '')) {
+                            await trySaveCustomValue(val);
+                          }
+                        }}
+                        placeholder={`Nhập ${fieldName}...`}
+                        className="w-full text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-1 focus:outline-none"
+                      />
+                      {isIncompatibleOldValue && (
+                        <p className="text-[10px] text-amber-700">
+                          Giá trị cũ "{cf.value}" không khớp kiểu dữ liệu mới, vui lòng nhập lại.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()
               )
             ) : (
               <button

@@ -38,6 +38,41 @@ export function parseDropdownOptions(raw: string): string[] {
     .filter(Boolean);
 }
 
+export function parseNumberBounds(options?: string): { min?: number; max?: number } {
+  if (!options) return {};
+  const result: { min?: number; max?: number } = {};
+  for (const part of String(options).split(/[,;]/)) {
+    const [k, v] = part.split(/[=:]/).map((s) => s.trim());
+    if (!k || v === undefined || v === '') continue;
+    const num = Number(v);
+    if (!Number.isFinite(num)) continue;
+    if (k.toLowerCase() === 'min') result.min = num;
+    if (k.toLowerCase() === 'max') result.max = num;
+  }
+  return result;
+}
+
+export function validateNumberValue(
+  fieldName: string,
+  rawValue: string,
+  options?: string,
+): string | null {
+  const trimmed = String(rawValue || '').trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) {
+    return `Trường "${fieldName}" phải là giá trị số hợp lệ.`;
+  }
+  const { min, max } = parseNumberBounds(options);
+  if (min !== undefined && num < min) {
+    return `Giá trị của trường "${fieldName}" không được nhỏ hơn ${min}.`;
+  }
+  if (max !== undefined && num > max) {
+    return `Giá trị của trường "${fieldName}" không được lớn hơn ${max}.`;
+  }
+  return null;
+}
+
 export function validateCustomFieldForm(
   form: CustomFieldFormInput,
   isCreate: boolean,
