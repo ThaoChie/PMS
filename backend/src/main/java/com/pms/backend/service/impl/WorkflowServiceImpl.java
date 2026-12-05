@@ -36,6 +36,8 @@ public class WorkflowServiceImpl implements IWorkflowService {
     private IMailService mailService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.pms.backend.config.AppProperties appProperties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProjectEventService projectEventService;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
@@ -584,6 +586,10 @@ public class WorkflowServiceImpl implements IWorkflowService {
             sendApprovalFeedbackEmail(savedIssue, toStatus, fields, comment, currentUser);
         }
 
+        if (projectEventService != null && savedIssue.getProject() != null) {
+            projectEventService.publishIssueEvent(savedIssue.getProject().getId(), "status_change", savedIssue.getIssueKey(), savedIssue.getId());
+        }
+
         return savedIssue;
     }
 
@@ -660,6 +666,10 @@ public class WorkflowServiceImpl implements IWorkflowService {
             sendApprovalFeedbackEmail(saved, doneStatus, null, comment, currentUser);
         }
 
+        if (projectEventService != null && saved.getProject() != null) {
+            projectEventService.publishIssueEvent(saved.getProject().getId(), "status_change", saved.getIssueKey(), saved.getId());
+        }
+
         return saved;
     }
 
@@ -733,6 +743,10 @@ public class WorkflowServiceImpl implements IWorkflowService {
         if (Boolean.TRUE.equals(sendEmail)) {
             Map<String, Object> fields = Map.of("Lý do từ chối", reason);
             sendApprovalFeedbackEmail(saved, inProgressStatus, fields, null, currentUser);
+        }
+
+        if (projectEventService != null && saved.getProject() != null) {
+            projectEventService.publishIssueEvent(saved.getProject().getId(), "status_change", saved.getIssueKey(), saved.getId());
         }
 
         return saved;

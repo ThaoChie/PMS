@@ -62,6 +62,9 @@ public class IssueServiceImpl implements IIssueService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private InvitationRepository invitationRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProjectEventService projectEventService;
+
     public IssueServiceImpl(IssueRepository issueRepository,
                         ProjectRepository projectRepository,
                         UserRepository userRepository,
@@ -232,6 +235,9 @@ public class IssueServiceImpl implements IIssueService {
         if (customFieldService != null) {
             res.setCustomFields(customFieldService.getIssueCustomFields(saved.getId(), project.getId()));
         }
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(project.getId(), "create", saved.getIssueKey(), saved.getId());
+        }
         return res;
     }
 
@@ -391,6 +397,9 @@ public class IssueServiceImpl implements IIssueService {
         if (customFieldService != null) {
             res.setCustomFields(customFieldService.getIssueCustomFields(saved.getId(), saved.getProject().getId()));
         }
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(saved.getProject().getId(), "update", saved.getIssueKey(), saved.getId());
+        }
         return res;
     }
 
@@ -412,6 +421,9 @@ public class IssueServiceImpl implements IIssueService {
 
         issueRepository.save(issue);
         auditService.log("DELETE_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(), "Soft deleted issue and " + subtasks.size() + " subtasks");
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "delete", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional
@@ -448,6 +460,9 @@ public class IssueServiceImpl implements IIssueService {
 
         issueRepository.save(issue);
         auditService.log("ASSIGN_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Assigned to user ID: " + assigneeId);
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "assign", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional

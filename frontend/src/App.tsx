@@ -31,6 +31,7 @@ import ToastContainer from './components/common/ToastContainer';
 import { useAuthStore } from './store/authStore';
 import { useProjectStore } from './store/projectStore';
 import { notifyIssueChanged } from './utils/issueEvents';
+import { subscribeToProjectEvents } from './services/projectEventStream';
 import { buildIssueDetailPath } from './constants/routes';
 
 type AuthView = 'login' | 'register' | 'forgot-password' | 'reset-password';
@@ -38,6 +39,13 @@ type AuthView = 'login' | 'register' | 'forgot-password' | 'reset-password';
 export default function App() {
   const { user, isAuthenticated, isLoading: authLoading, bootstrap, logout } = useAuthStore();
   const { projects, currentProject, setCurrentProject, fetchProjects } = useProjectStore();
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id || !currentProject?.id) return;
+    return subscribeToProjectEvents(currentProject.id, (detail) => {
+      notifyIssueChanged(detail);
+    });
+  }, [isAuthenticated, user?.id, currentProject?.id]);
 
   const [authView, setAuthView] = useState<AuthView>(() => {
     if (typeof window !== 'undefined') {
