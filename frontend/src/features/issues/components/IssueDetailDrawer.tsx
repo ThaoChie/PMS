@@ -65,13 +65,16 @@ export default function IssueDetailDrawer({
   const [activityTab, setActivityTab] = useState<'comments' | 'history'>('comments');
 
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
+  const isProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
+  const canEdit = !isProjectClosed;
   const isPmOrAdmin = role === 'pm' || role === 'admin';
   const canDelete =
-    isPmOrAdmin ||
-    (isSubtask
-      ? Boolean(currentProject?.allowMemberDeleteSubtask)
-      : Boolean(currentProject?.allowMemberDeleteIssue));
-  const canConvert = isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask);
+    canEdit &&
+    (isPmOrAdmin ||
+      (isSubtask
+        ? Boolean(currentProject?.allowMemberDeleteSubtask)
+        : Boolean(currentProject?.allowMemberDeleteIssue)));
+  const canConvert = canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask));
 
   // Edit form state (for full form toggle)
   const [isEditing, setIsEditing] = useState(false);
@@ -418,17 +421,19 @@ export default function IssueDetailDrawer({
               <div className="relative inline-block">
                 <button
                   type="button"
-                  disabled={actionLoading}
-                  onClick={() => setShowTypeMenu((s) => !s)}
-                  className={`text-[10px] font-medium px-2 py-1 rounded border flex items-center gap-1 transition-colors cursor-pointer hover:border-[#1A1A1A] ${
+                  disabled={actionLoading || !canEdit}
+                  onClick={() => canEdit && setShowTypeMenu((s) => !s)}
+                  className={`text-[10px] font-medium px-2 py-1 rounded border flex items-center gap-1 transition-colors ${
+                    canEdit ? 'cursor-pointer hover:border-[#1A1A1A]' : 'cursor-default opacity-80'
+                  } ${
                     issue.type === 'Bug' || issue.type === 'BUG'
                       ? 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/20'
                       : 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]'
                   }`}
-                  title="Nhấp để đổi loại công việc"
+                  title={canEdit ? 'Nhấp để đổi loại công việc' : 'Dự án đã đóng (chỉ xem)'}
                 >
                   <span>{issue.type}</span>
-                  <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+                  {canEdit && <ChevronDown className="w-2.5 h-2.5 opacity-60" />}
                 </button>
 
                 {showTypeMenu && (
@@ -476,35 +481,42 @@ export default function IssueDetailDrawer({
             ) : (
               <h3
                 onClick={() => {
+                  if (!canEdit) return;
                   setSummaryValue(issue.summary);
                   setEditingSummary(true);
                 }}
-                className="text-sm sm:text-base font-semibold text-[#1A1A1A] leading-snug hover:bg-[#F0F0F1] -mx-1 px-1 py-1 rounded cursor-pointer transition-colors group flex items-start justify-between gap-2"
-                title="Nhấp để sửa tên công việc"
+                className={`text-sm sm:text-base font-semibold text-[#1A1A1A] leading-snug -mx-1 px-1 py-1 rounded transition-colors group flex items-start justify-between gap-2 ${
+                  canEdit ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+                }`}
+                title={canEdit ? 'Nhấp để sửa tên công việc' : undefined}
               >
                 <span className="flex-1">{issue.summary}</span>
-                <Pencil className="w-3.5 h-3.5 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-0.5" />
+                {canEdit && (
+                  <Pencil className="w-3.5 h-3.5 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-0.5" />
+                )}
               </h3>
             )}
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (isEditing) {
-                  setIsEditing(false);
-                } else {
-                  handleStartEdit();
-                }
-              }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors ${
-                isEditing ? 'bg-[#1A1A1A] text-white' : 'text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
-              }`}
-              title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Mở biểu mẫu chỉnh sửa đầy đủ'}
-            >
-              <Pencil className="w-4 h-4" />
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isEditing) {
+                    setIsEditing(false);
+                  } else {
+                    handleStartEdit();
+                  }
+                }}
+                className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors ${
+                  isEditing ? 'bg-[#1A1A1A] text-white' : 'text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
+                }`}
+                title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Mở biểu mẫu chỉnh sửa đầy đủ'}
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -546,8 +558,9 @@ export default function IssueDetailDrawer({
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-[#6B6B70] hover:text-[#1A1A1A] rounded-lg hover:bg-[#F7F7F8] transition-colors"
-              title="Chia sẻ issue"
+              disabled={isProjectClosed}
+              className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-[#6B6B70] hover:text-[#1A1A1A] rounded-lg hover:bg-[#F7F7F8] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={isProjectClosed ? "Dự án đã đóng — không thể chia sẻ công việc" : "Chia sẻ issue"}
             >
               <Share2 className="w-4 h-4" />
             </button>
@@ -604,14 +617,15 @@ export default function IssueDetailDrawer({
           <div className="relative">
             <button
               type="button"
-              onClick={() => setShowStatusMenu((s) => !s)}
-              disabled={actionLoading}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              onClick={() => canEdit && setShowStatusMenu((s) => !s)}
+              disabled={actionLoading || !canEdit}
+              title={!canEdit ? 'Dự án đã đóng — không thể chuyển trạng thái' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-70 disabled:cursor-not-allowed ${
                 STATUS_BADGE[issue.status] || 'text-[#1A1A1A] bg-[#F7F7F8] border-[#E5E5E7]'
               }`}
             >
               {issue.status}
-              <ChevronDown className="w-3 h-3" />
+              {canEdit && <ChevronDown className="w-3 h-3" />}
             </button>
 
             {showStatusMenu && (
@@ -815,7 +829,7 @@ export default function IssueDetailDrawer({
                 <h4 className="text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider">
                   Mô tả
                 </h4>
-                {!editingDescription && (
+                {canEdit && !editingDescription && (
                   <button
                     type="button"
                     onClick={() => {
@@ -868,16 +882,21 @@ export default function IssueDetailDrawer({
               ) : (
                 <div
                   onClick={() => {
+                    if (!canEdit) return;
                     setDescriptionValue(issue.description || '');
                     setEditingDescription(true);
                   }}
-                  className="text-xs text-[#1A1A1A] leading-relaxed whitespace-pre-wrap bg-[#F7F7F8] hover:bg-[#F0F0F1] cursor-pointer rounded-lg p-3 border border-[#E5E5E7] transition-colors"
-                  title="Nhấp để chỉnh sửa mô tả"
+                  className={`text-xs text-[#1A1A1A] leading-relaxed whitespace-pre-wrap bg-[#F7F7F8] rounded-lg p-3 border border-[#E5E5E7] transition-colors ${
+                    canEdit ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+                  }`}
+                  title={canEdit ? 'Nhấp để chỉnh sửa mô tả' : undefined}
                 >
                   {issue.description ? (
                     issue.description
                   ) : (
-                    <span className="text-[#9B9B9F] italic">+ Thêm mô tả chi tiết cho công việc này...</span>
+                    <span className="text-[#9B9B9F] italic">
+                      {canEdit ? '+ Thêm mô tả chi tiết cho công việc này...' : 'Không có mô tả'}
+                    </span>
                   )}
                 </div>
               )}
@@ -891,7 +910,7 @@ export default function IssueDetailDrawer({
               <AttributesPanel
                 issue={issue}
                 projectMembers={projectMembers}
-                canEdit={true}
+                canEdit={canEdit}
                 onUpdateField={handleUpdateField}
               />
             </div>
@@ -903,8 +922,8 @@ export default function IssueDetailDrawer({
               issueType={issue.type}
               projectId={issue.projectId}
               projectMembers={projectMembers}
-              canEdit={true}
-              canDeleteSubtask={isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask)}
+              canEdit={canEdit}
+              canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask))}
               onSelectSubtask={onSelectSubtask}
               onSubtaskCreated={async () => {
                 await fetchDetail();
@@ -916,7 +935,7 @@ export default function IssueDetailDrawer({
             <LinkedIssuesSection
               issueKey={issue.key}
               linkedIssues={issue.linkedIssues || []}
-              canEdit={true}
+              canEdit={canEdit}
               onSelectIssue={onSelectSubtask}
               onChanged={async () => {
                 await fetchDetail();
@@ -928,7 +947,7 @@ export default function IssueDetailDrawer({
             <AttachmentSection
               issueKey={issue.key}
               attachments={issue.attachments || []}
-              canEdit={true}
+              canEdit={canEdit}
               onChanged={async () => {
                 await fetchDetail();
                 onUpdated?.();
@@ -941,6 +960,7 @@ export default function IssueDetailDrawer({
               estimates={issue.estimates}
               assigneeId={issue.assignee?.id}
               role={role}
+              canEdit={canEdit}
               onChanged={async () => {
                 await fetchDetail();
                 onUpdated?.();
@@ -981,6 +1001,7 @@ export default function IssueDetailDrawer({
                   issueKey={issue.key}
                   projectId={issue.projectId}
                   role={role}
+                  canEdit={canEdit}
                   onChanged={() => onUpdated?.()}
                 />
               ) : (
@@ -1009,6 +1030,8 @@ export default function IssueDetailDrawer({
         <ShareIssueModal
           issueKey={issue.key}
           issueSummary={issue.summary}
+          projectId={issue.projectId || currentProject?.id}
+          isProjectClosed={isProjectClosed}
           onClose={() => setShowShareModal(false)}
         />
       )}

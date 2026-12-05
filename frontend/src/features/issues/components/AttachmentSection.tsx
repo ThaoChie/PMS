@@ -36,7 +36,7 @@ function formatBytes(bytes?: number): string {
 
 function getFileIcon(filename: string, contentType?: string) {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
-  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext) || contentType?.startsWith('image/')) {
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) || (contentType?.startsWith('image/') && contentType !== 'image/svg+xml')) {
     return <ImageIcon className="w-4 h-4 text-purple-600 shrink-0" />;
   }
   if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) {
@@ -44,6 +44,9 @@ function getFileIcon(filename: string, contentType?: string) {
   }
   return <FileText className="w-4 h-4 text-blue-600 shrink-0" />;
 }
+
+const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf']);
+const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024; // 10MB
 
 export function resolveAttachmentUrl(url?: string): string {
   return resolveMediaUrl(url);
@@ -80,20 +83,68 @@ export default function AttachmentSection({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const validFiles: File[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const ext = f.name.split('.').pop()?.toLowerCase() || '';
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        toast.error(`Tệp "${f.name}" không hợp lệ. Chỉ cho phép ảnh (JPG, PNG, GIF, WEBP) và PDF.`);
+        continue;
+      }
+      if (f.size > MAX_ATTACHMENT_SIZE) {
+        toast.error(`Tệp "${f.name}" vượt quá giới hạn dung lượng 10MB.`);
+        continue;
+      }
+      validFiles.push(f);
+    }
+
+    if (validFiles.length === 0) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     setUploading(true);
     let successCount = 0;
     try {
-      for (let i = 0; i < files.length; i++) {
-        await issueService.uploadAttachment(issueKey, files[i]);
+      for (const file of validFiles) {
+        await issueService.uploadAttachment(issueKey, file);
         successCount++;
       }
-      toast.success(`Đã tải lên ${successCount} tệp đính kèm`);
-      onChanged?.();
+      if (successCount > 0) {
+        toast.success(`Đã tải lên ${successCount} tệp đính kèm`);
+        onChanged?.();
+      }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || err?.message || 'Không thể tải lên tệp đính kèm');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function handlePreview(url: string) {
+    try {
+      const blob = await issueService.downloadAttachmentBlob(url);
+      const blobUrl = URL.createObjectURL(blob);
+      setPreviewUrl(blobUrl);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xem trước tệp đính kèm');
+    }
+  }
+
+  async function handleDownload(url: string, fileName: string) {
+    try {
+      const blob = await issueService.downloadAttachmentBlob(url);
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tải xuống tệp đính kèm');
     }
   }
 
@@ -126,6 +177,7 @@ export default function AttachmentSection({
               type="file"
               ref={fileInputRef}
               onChange={handleFileSelect}
+              accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,image/jpeg,image/png,image/gif,image/webp,application/pdf"
               multiple
               className="hidden"
               id="attachment-file-input"
@@ -169,9 +221,9 @@ export default function AttachmentSection({
         <div className="space-y-1.5">
           {normalizedList.map((att) => {
             const isImg =
-              ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(
+              ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(
                 att.fileName.split('.').pop()?.toLowerCase() || ''
-              ) || att.contentType?.startsWith('image/');
+              ) || (att.contentType?.startsWith('image/') && att.contentType !== 'image/svg+xml');
             const directUrl = resolveAttachmentUrl(att.fileUrl);
 
             return (
@@ -196,7 +248,7 @@ export default function AttachmentSection({
                   {isImg && directUrl && (
                     <button
                       type="button"
-                      onClick={() => setPreviewUrl(directUrl)}
+                      onClick={() => handlePreview(directUrl)}
                       className="text-[#6B6B70] hover:text-[#1A1A1A] p-1 rounded hover:bg-white transition-colors"
                       title="Xem trước ảnh"
                     >
@@ -209,8 +261,10 @@ export default function AttachmentSection({
                     <a
                       href={directUrl}
                       download={att.fileName}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleDownload(directUrl, att.fileName);
+                      }}
                       className="text-[#6B6B70] hover:text-[#1A1A1A] p-1 rounded hover:bg-white transition-colors"
                       title="Tải xuống"
                     >

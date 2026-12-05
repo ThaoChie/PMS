@@ -19,7 +19,7 @@ public class ProjectEventController {
     }
 
     @GetMapping(value = {"/api/projects/{projectId}/events", "/projects/{projectId}/events"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @PreAuthorize("@projectSecurity.canView(#projectId)")
+    @PreAuthorize("@projectSecurity.isMember(#projectId)")
     public SseEmitter streamProjectEvents(@PathVariable Long projectId, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-cache, no-transform");
         response.setHeader("X-Accel-Buffering", "no");

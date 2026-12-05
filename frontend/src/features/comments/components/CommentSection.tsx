@@ -20,6 +20,8 @@ interface CommentSectionProps {
   projectId?: string;
   /** Vai trò của người đang đăng nhập trong dự án hiện tại */
   role?: Role;
+  /** Có cho phép thêm/sửa/xóa bình luận không (false khi dự án đã đóng) */
+  canEdit?: boolean;
   /** Gọi lại sau khi thêm/sửa/xóa bình luận */
   onChanged?: () => void;
 }
@@ -42,6 +44,7 @@ export default function CommentSection({
   issueKey,
   projectId,
   role,
+  canEdit = true,
   onChanged,
 }: CommentSectionProps) {
   const currentUser = useAuthStore((s) => s.user);
@@ -179,7 +182,7 @@ export default function CommentSection({
           <CommentList
             comments={comments}
             members={members}
-            canModify={canModify}
+            canModify={canEdit ? canModify : () => false}
             onEdit={handleEdit}
             onDelete={(id) => setDeletingId(id)}
             submitting={submitting}
@@ -187,12 +190,18 @@ export default function CommentSection({
         </div>
       )}
 
-      <CommentEditor
-        currentUser={currentUser || undefined}
-        members={members}
-        onSubmit={handleCreate}
-        placeholder={MESSAGES.COMMENT.PLACEHOLDER}
-      />
+      {canEdit ? (
+        <CommentEditor
+          currentUser={currentUser || undefined}
+          members={members}
+          onSubmit={handleCreate}
+          placeholder={MESSAGES.COMMENT.PLACEHOLDER}
+        />
+      ) : (
+        <p className="text-[11px] text-[#9B9B9F] italic">
+          Dự án đã đóng — không thể thêm hoặc chỉnh sửa bình luận.
+        </p>
+      )}
 
       <ConfirmModal
         isOpen={!!deletingId}

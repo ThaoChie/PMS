@@ -1,4 +1,4 @@
-import axiosClient from '../api/axiosClient';
+import axiosClient, { getAuthToken } from '../api/axiosClient';
 import type { ApiResponse, PageWrapper, Issue, IssueType, Priority, SubTask } from '../types';
 import { notifyIssueChanged } from '../utils/issueEvents';
 import { collectAllPages } from '../utils/pagination';
@@ -164,6 +164,23 @@ export const issueService = {
     const res = await axiosClient.delete<any, ApiResponse<void>>(`/issues/${issueKey}/attachments/${attachmentId}`);
     notifyIssueChanged({ issueKey, action: 'update' });
     return res;
+  },
+
+  async downloadAttachmentBlob(url: string): Promise<Blob> {
+    const token = getAuthToken();
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error('Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.');
+      }
+      if (res.status === 403) {
+        throw new Error('Bạn không có quyền truy cập tệp đính kèm này.');
+      }
+      throw new Error('Không thể tải tệp đính kèm.');
+    }
+    return await res.blob();
   },
 
   async watchIssue(issueKey: string): Promise<ApiResponse<void>> {

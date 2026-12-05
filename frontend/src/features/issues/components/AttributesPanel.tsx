@@ -6,6 +6,8 @@ import { isIssueDone } from '../../dashboard/dashboardStats';
 import UserAvatar from '../../../components/common/UserAvatar';
 import PriorityTag from '../../../components/common/PriorityTag';
 import { toast } from '../../../store/toastStore';
+import { issueService } from '../../../services/issueService';
+import { resolveMediaUrl } from '../../../utils/mediaUrl';
 import { parseNumberBounds, validateNumberValue } from '../../projects/utils/customFieldValidation';
 import { Paperclip, Pencil, UserMinus, Calendar, Clock, Monitor } from 'lucide-react';
 
@@ -499,12 +501,27 @@ export default function AttributesPanel({
                 </>
               );
 
-              return href ? (
+              const resolvedHref = href ? resolveMediaUrl(href) : undefined;
+              return resolvedHref ? (
                 <a
                   key={key}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={resolvedHref}
+                  onClick={async (e) => {
+                    e.preventDefault();
+                    try {
+                      const blob = await issueService.downloadAttachmentBlob(resolvedHref);
+                      const blobUrl = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      link.href = blobUrl;
+                      link.download = name;
+                      document.body.appendChild(link);
+                      link.click();
+                      link.remove();
+                      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Không thể tải tệp đính kèm');
+                    }
+                  }}
                   title={name}
                   className="flex items-center gap-1.5 text-[#6B6B70] hover:text-[#1A1A1A] hover:underline cursor-pointer"
                 >

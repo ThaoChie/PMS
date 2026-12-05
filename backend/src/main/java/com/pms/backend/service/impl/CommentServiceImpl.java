@@ -138,6 +138,9 @@ public class CommentServiceImpl implements ICommentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found: " + commentId));
 
         Issue issue = comment.getIssue();
+        if (issue == null || issue.getDeletedAt() != null || !issue.getIssueKey().equalsIgnoreCase(issueKey)) {
+            throw new ResourceNotFoundException("Bình luận không thuộc công việc " + issueKey);
+        }
         projectSecurity.assertProjectWritable(issue.getProject());
 
         // Permission: only author or PM/Admin
@@ -169,6 +172,9 @@ public class CommentServiceImpl implements ICommentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found: " + commentId));
 
         Issue issue = comment.getIssue();
+        if (issue == null || issue.getDeletedAt() != null || !issue.getIssueKey().equalsIgnoreCase(issueKey)) {
+            throw new ResourceNotFoundException("Bình luận không thuộc công việc " + issueKey);
+        }
         projectSecurity.assertProjectWritable(issue.getProject());
 
         boolean isAuthor = comment.getUser().getId().equals(currentUser.getId());

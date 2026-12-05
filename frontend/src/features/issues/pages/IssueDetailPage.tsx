@@ -33,6 +33,8 @@ import TransitionModal from '../../workflow/components/TransitionModal';
 import IssueHistoryTimeline from '../components/IssueHistoryTimeline';
 import ConfirmModal from '../../../components/common/ConfirmModal';
 import { toast } from '../../../store/toastStore';
+import { ISSUE_CHANGED_EVENT, notifyIssueChanged, type IssueEventDetail } from '../../../utils/issueEvents';
+import { subscribeToProjectEvents } from '../../../services/projectEventStream';
 import { buildIssueDetailPath, resolveIssueProject } from '../../../constants/routes';
 import { executeInlineIssueUpdate } from '../utils/inlineUpdate';
 
@@ -67,13 +69,17 @@ export default function IssueDetailPage({
   const [activityTab, setActivityTab] = useState<'comments' | 'history'>('comments');
 
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
+  const issueProject = issue ? (resolveIssueProject(issue, projects) || currentProject) : currentProject;
+  const isProjectClosed = issueProject?.status?.toUpperCase() === 'CLOSED';
+  const canEdit = !isProjectClosed;
   const isPmOrAdmin = role === 'pm' || role === 'admin';
   const canDelete =
-    isPmOrAdmin ||
-    (isSubtask
-      ? Boolean(currentProject?.allowMemberDeleteSubtask)
-      : Boolean(currentProject?.allowMemberDeleteIssue));
-  const canConvert = isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask);
+    canEdit &&
+    (isPmOrAdmin ||
+      (isSubtask
+        ? Boolean(currentProject?.allowMemberDeleteSubtask)
+        : Boolean(currentProject?.allowMemberDeleteIssue)));
+  const canConvert = canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask));
 
   async function handleDelete() {
     if (!issue || actionLoading) return;
@@ -161,6 +167,28 @@ export default function IssueDetailPage({
   useEffect(() => {
     fetchDetail();
   }, [fetchDetail]);
+
+  useEffect(() => {
+    const handleIssueChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.issueKey && detail.issueKey !== issueKey) {
+        return;
+      }
+      if (detail.projectId && issue?.projectId && detail.projectId !== issue.projectId) {
+        return;
+      }
+      fetchDetail();
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+  }, [fetchDetail, issueKey, issue?.projectId]);
+
+  useEffect(() => {
+    if (!issue?.projectId || issue.projectId === currentProject?.id) return;
+    return subscribeToProjectEvents(issue.projectId, (detail) => {
+      notifyIssueChanged(detail);
+    });
+  }, [issue?.projectId, currentProject?.id]);
 
   useEffect(() => {
     if (issue?.projectId) {
@@ -368,8 +396,9 @@ export default function IssueDetailPage({
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              className="p-1.5 border border-[#E5E5E7] text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8] rounded-lg transition-colors"
-              title="Chia sẻ issue"
+              disabled={isProjectClosed}
+              className="p-1.5 border border-[#E5E5E7] text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8] rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title={isProjectClosed ? "Dự án đã đóng — không thể chia sẻ công việc" : "Chia sẻ issue"}
             >
               <Share2 className="w-4 h-4" />
             </button>
@@ -390,6 +419,12 @@ export default function IssueDetailPage({
 
       {/* Main Content Area */}
       <div className="max-w-6xl mx-auto px-8 py-6">
+        {isProjectClosed && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>Dự án đã <strong>Đóng</strong> — Công việc đang ở chế độ chỉ xem (read-only).</span>
+          </div>
+        )}
         {errorMessage && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -408,12 +443,15 @@ export default function IssueDetailPage({
                 <div className="relative inline-block">
                   <button
                     type="button"
-                    disabled={actionLoading}
-                    onClick={() => setShowTypeMenu((s) => !s)}
-                    className="text-xs font-medium px-2 py-0.5 rounded border border-[#E5E5E7] flex items-center gap-1.5 hover:border-[#1A1A1A] bg-[#F7F7F8]"
+                    disabled={actionLoading || !canEdit}
+                    onClick={() => canEdit && setShowTypeMenu((s) => !s)}
+                    title={!canEdit ? 'Dự án đã đóng (chỉ xem)' : undefined}
+                    className={`text-xs font-medium px-2 py-0.5 rounded border border-[#E5E5E7] flex items-center gap-1.5 bg-[#F7F7F8] ${
+                      canEdit ? 'hover:border-[#1A1A1A] cursor-pointer' : 'opacity-80 cursor-default'
+                    }`}
                   >
                     <span>{issue.type}</span>
-                    <ChevronDown className="w-3 h-3 text-[#9B9B9F]" />
+                    {canEdit && <ChevronDown className="w-3 h-3 text-[#9B9B9F]" />}
                   </button>
 
                   {showTypeMenu && (
@@ -443,11 +481,13 @@ export default function IssueDetailPage({
                 <div className="relative inline-block ml-auto">
                   <button
                     type="button"
-                    onClick={() => setShowStatusMenu((s) => !s)}
-                    className="flex items-center gap-1.5 px-3 py-1 bg-[#F0F0F1] hover:bg-[#E5E5E7] text-xs font-semibold text-[#1A1A1A] rounded-lg border border-[#E5E5E7] transition-colors"
+                    disabled={actionLoading || !canEdit}
+                    onClick={() => canEdit && setShowStatusMenu((s) => !s)}
+                    title={!canEdit ? 'Dự án đã đóng — không thể chuyển trạng thái' : undefined}
+                    className="flex items-center gap-1.5 px-3 py-1 bg-[#F0F0F1] hover:bg-[#E5E5E7] text-xs font-semibold text-[#1A1A1A] rounded-lg border border-[#E5E5E7] transition-colors disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     <span>{issue.status}</span>
-                    <ChevronDown className="w-3 h-3 text-[#6B6B70]" />
+                    {canEdit && <ChevronDown className="w-3 h-3 text-[#6B6B70]" />}
                   </button>
 
                   {showStatusMenu && transitions.length > 0 && (
@@ -500,12 +540,16 @@ export default function IssueDetailPage({
                 />
               ) : (
                 <h1
-                  onClick={() => setEditingSummary(true)}
-                  className="text-lg font-bold text-[#1A1A1A] hover:bg-[#F0F0F1] -mx-2 px-2 py-1 rounded-lg cursor-pointer transition-colors group flex items-start justify-between gap-2 mb-4"
-                  title="Nhấp để sửa tóm tắt"
+                  onClick={() => canEdit && setEditingSummary(true)}
+                  className={`text-lg font-bold text-[#1A1A1A] -mx-2 px-2 py-1 rounded-lg transition-colors group flex items-start justify-between gap-2 mb-4 ${
+                    canEdit ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+                  }`}
+                  title={canEdit ? 'Nhấp để sửa tóm tắt' : undefined}
                 >
                   <span className="flex-1">{issue.summary}</span>
-                  <Pencil className="w-4 h-4 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1" />
+                  {canEdit && (
+                    <Pencil className="w-4 h-4 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1" />
+                  )}
                 </h1>
               )}
 
@@ -515,7 +559,7 @@ export default function IssueDetailPage({
                   <h3 className="text-xs font-semibold text-[#9B9B9F] uppercase tracking-wider">
                     Mô tả chi tiết
                   </h3>
-                  {!editingDescription && (
+                  {canEdit && !editingDescription && (
                     <button
                       type="button"
                       onClick={() => setEditingDescription(true)}
@@ -565,13 +609,17 @@ export default function IssueDetailPage({
                   </div>
                 ) : (
                   <div
-                    onClick={() => setEditingDescription(true)}
-                    className="p-3 bg-[#FAF9F8] hover:bg-[#F0F0F1] rounded-lg border border-[#E5E5E7] cursor-pointer transition-colors text-xs text-[#1A1A1A] min-h-[60px]"
+                    onClick={() => canEdit && setEditingDescription(true)}
+                    className={`p-3 bg-[#FAF9F8] rounded-lg border border-[#E5E5E7] transition-colors text-xs text-[#1A1A1A] min-h-[60px] ${
+                      canEdit ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+                    }`}
                   >
                     {issue.description ? (
                       <p className="whitespace-pre-wrap">{issue.description}</p>
                     ) : (
-                      <span className="text-[#9B9B9F] italic">+ Thêm mô tả chi tiết cho công việc này…</span>
+                      <span className="text-[#9B9B9F] italic">
+                        {canEdit ? '+ Thêm mô tả chi tiết cho công việc này…' : 'Không có mô tả'}
+                      </span>
                     )}
                   </div>
                 )}
@@ -586,8 +634,8 @@ export default function IssueDetailPage({
                 issueType={issue.type}
                 projectId={issue.projectId}
                 projectMembers={projectMembers}
-                canEdit={true}
-                canDeleteSubtask={isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask)}
+                canEdit={canEdit}
+                canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask))}
                 onSelectSubtask={onSelectSubtask}
                 onSubtaskCreated={fetchDetail}
               />
@@ -598,7 +646,7 @@ export default function IssueDetailPage({
               <LinkedIssuesSection
                 issueKey={issue.key}
                 linkedIssues={issue.linkedIssues || []}
-                canEdit={true}
+                canEdit={canEdit}
                 onSelectIssue={onSelectSubtask}
                 onChanged={fetchDetail}
               />
@@ -609,7 +657,7 @@ export default function IssueDetailPage({
               <AttachmentSection
                 issueKey={issue.key}
                 attachments={issue.attachments || []}
-                canEdit={true}
+                canEdit={canEdit}
                 onChanged={fetchDetail}
               />
             </div>
@@ -621,6 +669,7 @@ export default function IssueDetailPage({
                 estimates={issue.estimates}
                 assigneeId={issue.assignee?.id}
                 role={role}
+                canEdit={canEdit}
                 onChanged={fetchDetail}
               />
             </div>
@@ -659,6 +708,7 @@ export default function IssueDetailPage({
                   issueKey={issue.key}
                   projectId={issue.projectId}
                   role={role}
+                  canEdit={canEdit}
                 />
               ) : (
                 <IssueHistoryTimeline issueKey={issue.key} refreshTrigger={issue.version} />
@@ -675,7 +725,7 @@ export default function IssueDetailPage({
               <AttributesPanel
                 issue={issue}
                 projectMembers={projectMembers}
-                canEdit={true}
+                canEdit={canEdit}
                 onUpdateField={handleUpdateField}
               />
             </div>
@@ -687,6 +737,8 @@ export default function IssueDetailPage({
         <ShareIssueModal
           issueKey={issue.key}
           issueSummary={issue.summary}
+          projectId={issue.projectId || currentProject?.id}
+          isProjectClosed={isProjectClosed}
           onClose={() => setShowShareModal(false)}
         />
       )}

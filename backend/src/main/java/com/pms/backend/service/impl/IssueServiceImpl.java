@@ -472,6 +472,7 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         Issue source = findIssue(issueKey);
+        projectSecurity.assertProjectWritable(source.getProject());
         Issue target = findIssue(targetKey);
 
         // Must be member of target project
@@ -498,8 +499,19 @@ public class IssueServiceImpl implements IIssueService {
 
     @Transactional
     public void removeLink(String issueKey, Long linkId, User currentUser) {
+        Issue issue = findIssue(issueKey);
+        projectSecurity.assertProjectWritable(issue.getProject());
+
         IssueLink link = linkRepository.findById(linkId)
                 .orElseThrow(() -> new ResourceNotFoundException("Link not found"));
+
+        boolean belongsToIssue =
+                (link.getSourceIssue() != null && issue.getId().equals(link.getSourceIssue().getId())) ||
+                (link.getTargetIssue() != null && issue.getId().equals(link.getTargetIssue().getId()));
+        if (!belongsToIssue) {
+            throw new ResourceNotFoundException("Liên kết không thuộc công việc " + issueKey);
+        }
+
         linkRepository.delete(link);
     }
 
@@ -596,6 +608,16 @@ public class IssueServiceImpl implements IIssueService {
             throw new BusinessException(ErrorCode.FILE_TOO_LARGE, "File size exceeds allowed limit of " + (maxFileSize / 1024 / 1024) + "MB");
         }
 
+        // Check actual file signature (magic bytes) & extension against allowedContentTypes (BR-ISS-04)
+        String detectedContentType = detectSafeAttachmentContentType(file);
+        List<String> allowedTypes = appProperties.getUpload().getAllowedContentTypes();
+        if (detectedContentType == null || (allowedTypes != null && !allowedTypes.isEmpty() && !allowedTypes.contains(detectedContentType))) {
+            throw new BusinessException(
+                    ErrorCode.FILE_TYPE_NOT_ALLOWED,
+                    "Định dạng tệp không hợp lệ. Hệ thống chỉ cho phép tải lên ảnh (JPG, PNG, GIF, WEBP) và tài liệu PDF đúng chuẩn."
+            );
+        }
+
         // Check total issue attachment size
         long currentTotalSize = attachmentRepository.calculateTotalAttachmentSizeForIssue(issue.getId());
         long maxIssueSize = appProperties.getUpload().getMaxIssueSize();
@@ -612,7 +634,7 @@ public class IssueServiceImpl implements IIssueService {
         attachment.setFileName(file.getOriginalFilename() != null ? file.getOriginalFilename() : "attachment");
         attachment.setFileUrl(fileUrl);
         attachment.setFileSize(file.getSize());
-        attachment.setContentType(file.getContentType());
+        attachment.setContentType(detectedContentType);
         attachment.setUploadedBy(currentUser);
 
         IssueAttachment saved = attachmentRepository.save(attachment);
@@ -621,12 +643,73 @@ public class IssueServiceImpl implements IIssueService {
         return AttachmentResponse.from(saved);
     }
 
+    private String detectSafeAttachmentContentType(MultipartFile file) {
+        String originalName = file.getOriginalFilename();
+        if (originalName == null || !originalName.contains(".")) {
+            return null;
+        }
+        String ext = originalName.substring(originalName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT).trim();
+        byte[] header = new byte[16];
+        int bytesRead;
+        try (java.io.InputStream is = file.getInputStream()) {
+            bytesRead = is.read(header);
+        } catch (java.io.IOException e) {
+            return null;
+        }
+        if (bytesRead <= 0) {
+            return null;
+        }
+
+        // JPEG: FF D8 FF
+        if ((ext.equals("jpg") || ext.equals("jpeg")) && bytesRead >= 3
+                && (header[0] & 0xFF) == 0xFF
+                && (header[1] & 0xFF) == 0xD8
+                && (header[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (ext.equals("png") && bytesRead >= 8
+                && (header[0] & 0xFF) == 0x89
+                && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47
+                && header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A) {
+            return "image/png";
+        }
+        // GIF: GIF87a or GIF89a
+        if (ext.equals("gif") && bytesRead >= 6) {
+            String sig = new String(header, 0, 6, java.nio.charset.StandardCharsets.US_ASCII);
+            if ("GIF87a".equals(sig) || "GIF89a".equals(sig)) {
+                return "image/gif";
+            }
+        }
+        // WEBP: RIFF....WEBP
+        if (ext.equals("webp") && bytesRead >= 12) {
+            String riff = new String(header, 0, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            String webp = new String(header, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            if ("RIFF".equals(riff) && "WEBP".equals(webp)) {
+                return "image/webp";
+            }
+        }
+        // PDF: %PDF-
+        if (ext.equals("pdf") && bytesRead >= 5) {
+            String prefix = new String(header, 0, bytesRead, java.nio.charset.StandardCharsets.US_ASCII);
+            if (prefix.contains("%PDF-")) {
+                return "application/pdf";
+            }
+        }
+        return null;
+    }
+
     @Transactional
     public void deleteAttachment(String issueKey, Long attachmentId, User currentUser) {
+        Issue issue = findIssue(issueKey);
+        projectSecurity.assertProjectWritable(issue.getProject());
+
         IssueAttachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
 
-        projectSecurity.assertProjectWritable(attachment.getIssue().getProject());
+        if (attachment.getIssue() == null || !attachment.getIssue().getId().equals(issue.getId())) {
+            throw new ResourceNotFoundException("Tệp đính kèm không thuộc công việc " + issueKey);
+        }
 
         fileStorageService.deleteFile(attachment.getFileUrl());
         attachmentRepository.delete(attachment);
@@ -704,6 +787,7 @@ public class IssueServiceImpl implements IIssueService {
     @Transactional
     public ShareIssueResponse shareIssue(String issueKey, ShareIssueRequest request, User currentUser) {
         Issue issue = findIssue(issueKey);
+        projectSecurity.assertProjectWritable(issue.getProject());
 
         List<String> warnings = new ArrayList<>();
         if (request.getRecipients() == null || request.getRecipients().isEmpty()) {
@@ -734,14 +818,11 @@ public class IssueServiceImpl implements IIssueService {
 
             if (userOpt.isPresent()) {
                 User internalUser = userOpt.get();
-
-                // Gán quyền thành viên dự án (MEMBER) nếu người dùng chưa có trong dự án để họ xem được công việc
-                if (!memberRepository.existsByProjectIdAndUserId(issue.getProject().getId(), internalUser.getId())) {
-                    ProjectMember member = new ProjectMember();
-                    member.setProject(issue.getProject());
-                    member.setUser(internalUser);
-                    member.setRole(ProjectRole.MEMBER);
-                    memberRepository.save(member);
+                boolean isMember = memberRepository.existsByProjectIdAndUserId(issue.getProject().getId(), internalUser.getId());
+                if (!isMember) {
+                    warnings.add("Người dùng " + recipientDisplayName + " (" + targetEmail + ") chưa thuộc dự án '"
+                            + issue.getProject().getName()
+                            + "', nên chưa thể xem chi tiết công việc cho đến khi được Quản lý dự án (PM) thêm vào dự án.");
                 }
 
                 // Lưu thông báo trong ứng dụng
@@ -757,25 +838,9 @@ public class IssueServiceImpl implements IIssueService {
                     notification.setRead(false);
                     notificationRepository.save(notification);
                 }
-            } else if (invitationRepository != null && recTrimmed.contains("@")) {
-                // Tạo lời mời chờ sẵn để khi tài khoản ngoài này đăng ký, hệ thống tự động thêm vào dự án
-                try {
-                    String cleanEmail = recTrimmed.toLowerCase();
-                    if (invitationRepository.findByProjectIdAndEmailIgnoreCaseAndStatus(issue.getProject().getId(), cleanEmail, InvitationStatus.PENDING).isEmpty()) {
-                        Invitation inv = new Invitation();
-                        inv.setProject(issue.getProject());
-                        inv.setEmail(cleanEmail);
-                        inv.setInvitedBy(currentUser);
-                        inv.setRole(ProjectRole.MEMBER);
-                        inv.setStatus(InvitationStatus.PENDING);
-                        inv.setCreatedAt(LocalDateTime.now());
-                        inv.setExpiresAt(LocalDateTime.now().plusDays(30));
-                        inv.setToken(UUID.randomUUID().toString());
-                        invitationRepository.save(inv);
-                    }
-                } catch (Exception ex) {
-                    // Ignore transient invitation duplicate
-                }
+            } else {
+                warnings.add("Email '" + targetEmail
+                        + "' chưa có tài khoản trong hệ thống. Hệ thống chỉ gửi email thông báo liên kết công việc (không tự động mời vào dự án).");
             }
 
             // Gửi email thông báo chứa link tuyệt đối đến task được chia sẻ
@@ -790,7 +855,7 @@ public class IssueServiceImpl implements IIssueService {
                                 "message", (note.isBlank() ? "Nội dung công việc: " : (note + "\n\n")) + issue.getSummary(),
                                 "link", fullLink,
                                 "buttonText", "Xem chi tiết công việc",
-                                "footerNote", "* Lưu ý: Bạn cần đăng nhập (hoặc đăng ký tài khoản mới nếu chưa có) để truy cập và xem chi tiết công việc được chia sẻ."
+                                "footerNote", "* Lưu ý: Bạn cần đăng ký/đăng nhập tài khoản và phải là thành viên của dự án để truy cập xem chi tiết công việc được chia sẻ."
                         )
                 );
             }

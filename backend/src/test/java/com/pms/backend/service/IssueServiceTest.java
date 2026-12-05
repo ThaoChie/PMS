@@ -6,15 +6,23 @@ import com.pms.backend.service.interfaces.*;
 import com.pms.backend.config.AppProperties;
 import com.pms.backend.dao.*;
 import com.pms.backend.dto.CreateIssueRequest;
+import com.pms.backend.dto.ShareIssueRequest;
+import com.pms.backend.dto.ShareIssueResponse;
 import com.pms.backend.dto.UpdateIssueRequest;
 import com.pms.backend.enu.ErrorCode;
 import com.pms.backend.enu.IssueType;
 import com.pms.backend.enu.Priority;
 import com.pms.backend.enu.ProjectStatus;
 import com.pms.backend.exception.BusinessException;
+import com.pms.backend.exception.ResourceNotFoundException;
 import com.pms.backend.exception.ValidationException;
+import com.pms.backend.model.Invitation;
 import com.pms.backend.model.Issue;
+import com.pms.backend.model.IssueAttachment;
+import com.pms.backend.model.IssueLink;
 import com.pms.backend.model.Project;
+import com.pms.backend.model.ProjectMember;
+import org.springframework.mock.web.MockMultipartFile;
 import com.pms.backend.model.User;
 import com.pms.backend.model.WorkflowStatus;
 import com.pms.backend.security.ProjectSecurity;
@@ -51,6 +59,9 @@ public class IssueServiceTest {
     @Mock private INotificationService notificationService;
     @Mock private IAuditService auditService;
     @Mock private IFileStorageService fileStorageService;
+    @Mock private InvitationRepository invitationRepository;
+    @Mock private NotificationRepository notificationRepository;
+    @Mock private IMailService mailService;
     @Mock private AppProperties appProperties;
 
     @InjectMocks
@@ -343,5 +354,163 @@ public class IssueServiceTest {
         assertEquals(IssueType.STORY, subtask.getType());
         assertNull(subtask.getParent());
         verify(issueRepository, times(1)).save(subtask);
+    }
+
+    @Test
+    public void testShareIssue_DoesNotAutoAddMemberOrCreateInvitation_ReturnsWarnings() {
+        Issue issue = new Issue();
+        issue.setId(60L);
+        issue.setIssueKey("TEST-60");
+        issue.setSummary("Share security test");
+        issue.setProject(project);
+
+        User outsider = new User();
+        outsider.setId(99L);
+        outsider.setEmail("outsider@example.com");
+        outsider.setFullName("Outsider User");
+
+        ShareIssueRequest req = new ShareIssueRequest();
+        req.setRecipients(List.of("outsider@example.com", "external@gmail.com"));
+        req.setNote("Please check");
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-60")).thenReturn(Optional.of(issue));
+        when(userRepository.findByEmailIgnoreCase("outsider@example.com")).thenReturn(Optional.of(outsider));
+        when(userRepository.findByEmailIgnoreCase("external@gmail.com")).thenReturn(Optional.empty());
+        when(memberRepository.existsByProjectIdAndUserId(1L, 99L)).thenReturn(false);
+
+        ShareIssueResponse res = issueService.shareIssue("TEST-60", req, user);
+
+        verify(projectSecurity).assertProjectWritable(project);
+        verify(memberRepository, never()).save(any(ProjectMember.class));
+        verify(invitationRepository, never()).save(any(Invitation.class));
+        assertNotNull(res.getWarnings());
+        assertEquals(2, res.getWarnings().size());
+        assertTrue(res.getWarnings().get(0).contains("chưa thuộc dự án"));
+        assertTrue(res.getWarnings().get(1).contains("chưa có tài khoản trong hệ thống"));
+    }
+
+    @Test
+    public void testShareIssue_ClosedProject_ThrowsBusinessException() {
+        Issue issue = new Issue();
+        issue.setId(61L);
+        issue.setIssueKey("TEST-61");
+        issue.setSummary("Closed project share");
+        issue.setProject(project);
+
+        ShareIssueRequest req = new ShareIssueRequest();
+        req.setRecipients(List.of("someone@example.com"));
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-61")).thenReturn(Optional.of(issue));
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN, "Dự án đã đóng"))
+                .when(projectSecurity).assertProjectWritable(project);
+
+        assertThrows(BusinessException.class, () -> issueService.shareIssue("TEST-61", req, user));
+        verify(memberRepository, never()).save(any(ProjectMember.class));
+        verify(invitationRepository, never()).save(any(Invitation.class));
+    }
+
+    @Test
+    public void testUploadAttachment_RejectsDisallowedAndSpoofedFiles() {
+        Issue issue = new Issue();
+        issue.setId(70L);
+        issue.setIssueKey("TEST-70");
+        issue.setProject(project);
+
+        AppProperties.Upload uploadConfig = new AppProperties.Upload();
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-70")).thenReturn(Optional.of(issue));
+        when(appProperties.getUpload()).thenReturn(uploadConfig);
+
+        MockMultipartFile htmlFile = new MockMultipartFile("file", "xss.html", "text/html", "<script>alert(1)</script>".getBytes());
+        MockMultipartFile svgFile = new MockMultipartFile("file", "icon.svg", "image/svg+xml", "<svg onload='alert(1)'/>".getBytes());
+        MockMultipartFile spoofedPng = new MockMultipartFile("file", "fake.png", "image/png", "plain text disguised as png".getBytes());
+
+        BusinessException ex1 = assertThrows(BusinessException.class, () -> issueService.uploadAttachment("TEST-70", htmlFile, user));
+        assertEquals(ErrorCode.FILE_TYPE_NOT_ALLOWED, ex1.getErrorCode());
+
+        BusinessException ex2 = assertThrows(BusinessException.class, () -> issueService.uploadAttachment("TEST-70", svgFile, user));
+        assertEquals(ErrorCode.FILE_TYPE_NOT_ALLOWED, ex2.getErrorCode());
+
+        BusinessException ex3 = assertThrows(BusinessException.class, () -> issueService.uploadAttachment("TEST-70", spoofedPng, user));
+        assertEquals(ErrorCode.FILE_TYPE_NOT_ALLOWED, ex3.getErrorCode());
+
+        verify(fileStorageService, never()).uploadFile(any());
+        verify(attachmentRepository, never()).save(any());
+    }
+
+    @Test
+    public void testUploadAttachment_ValidPngMagicBytes_Succeeds() {
+        Issue issue = new Issue();
+        issue.setId(71L);
+        issue.setIssueKey("TEST-71");
+        issue.setProject(project);
+
+        AppProperties.Upload uploadConfig = new AppProperties.Upload();
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-71")).thenReturn(Optional.of(issue));
+        when(appProperties.getUpload()).thenReturn(uploadConfig);
+        when(attachmentRepository.calculateTotalAttachmentSizeForIssue(71L)).thenReturn(0L);
+        when(fileStorageService.uploadFile(any())).thenReturn("uuid-real.png");
+        when(fileStorageService.getFileUrl("uuid-real.png")).thenReturn("/api/attachments/files/uuid-real.png");
+        when(attachmentRepository.save(any(IssueAttachment.class))).thenAnswer(inv -> {
+            IssueAttachment a = inv.getArgument(0);
+            a.setId(100L);
+            return a;
+        });
+
+        byte[] pngBytes = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00};
+        MockMultipartFile realPng = new MockMultipartFile("file", "real.png", "application/octet-stream", pngBytes);
+
+        var res = issueService.uploadAttachment("TEST-71", realPng, user);
+        assertNotNull(res);
+        assertEquals("image/png", res.getContentType());
+        verify(fileStorageService, times(1)).uploadFile(realPng);
+    }
+
+    @Test
+    public void testLinkAndRemoveLink_ClosedProject_ThrowsBusinessException() {
+        Issue source = new Issue();
+        source.setId(80L);
+        source.setIssueKey("TEST-80");
+        source.setProject(project);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-80")).thenReturn(Optional.of(source));
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN, "Dự án đã đóng"))
+                .when(projectSecurity).assertProjectWritable(project);
+
+        assertThrows(BusinessException.class, () -> issueService.linkIssue("TEST-80", "TEST-81", "relates to", user));
+        assertThrows(BusinessException.class, () -> issueService.removeLink("TEST-80", 10L, user));
+
+        verify(linkRepository, never()).save(any());
+        verify(linkRepository, never()).delete(any());
+    }
+
+    @Test
+    public void testRemoveLinkAndDeleteAttachment_MismatchedParentIssue_ThrowsNotFound() {
+        Issue otherIssue = new Issue();
+        otherIssue.setId(90L);
+        otherIssue.setIssueKey("OTHER-1");
+        otherIssue.setProject(project);
+
+        Issue foreignIssue = new Issue();
+        foreignIssue.setId(91L);
+        foreignIssue.setIssueKey("PROJ1-1");
+        foreignIssue.setProject(project);
+
+        IssueLink foreignLink = new IssueLink(foreignIssue, new Issue(), com.pms.backend.enu.LinkType.RELATES_TO);
+        foreignLink.setId(10L);
+
+        IssueAttachment foreignAttachment = new IssueAttachment();
+        foreignAttachment.setId(20L);
+        foreignAttachment.setIssue(foreignIssue);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("OTHER-1")).thenReturn(Optional.of(otherIssue));
+        when(linkRepository.findById(10L)).thenReturn(Optional.of(foreignLink));
+        when(attachmentRepository.findById(20L)).thenReturn(Optional.of(foreignAttachment));
+
+        assertThrows(ResourceNotFoundException.class, () -> issueService.removeLink("OTHER-1", 10L, user));
+        assertThrows(ResourceNotFoundException.class, () -> issueService.deleteAttachment("OTHER-1", 20L, user));
+
+        verify(linkRepository, never()).delete(any());
+        verify(attachmentRepository, never()).delete(any());
+        verify(fileStorageService, never()).deleteFile(any());
     }
 }

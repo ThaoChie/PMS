@@ -20,6 +20,8 @@ interface WorklogSectionProps {
   assigneeId?: string;
   /** @deprecated Không còn dùng để phân quyền (chỉ Assignee được log work) — giữ để không phải sửa nơi gọi */
   role?: Role;
+  /** Có cho phép ghi nhận thời gian không (false khi dự án đã đóng) */
+  canEdit?: boolean;
   /** Gọi lại sau khi ghi nhận thời gian (để cha tải lại Issue vì remaining estimate đã đổi) */
   onChanged?: () => void;
 }
@@ -46,6 +48,7 @@ export default function WorklogSection({
   estimates,
   assigneeId,
   role,
+  canEdit = true,
   onChanged,
 }: WorklogSectionProps) {
   const currentUser = useAuthStore((s) => s.user);
@@ -91,7 +94,7 @@ export default function WorklogSection({
   // ('admin' | 'pm' | 'member'). So sanh voi 'ADMIN' chu hoa luon sai,
   // va 'systemRole' khong ton tai -> truoc day Admin khong bao gio ghi nhan duoc thoi gian.
   const isPmOrAdmin = role === 'pm' || role === 'admin' || currentUser?.role === 'admin';
-  const canLog = isAssignee || isPmOrAdmin;
+  const canLog = canEdit && (isAssignee || isPmOrAdmin);
 
   async function handleLogWork(timeSpent: string, date: string, comment?: string) {
     const minutes = parseDuration(timeSpent);
