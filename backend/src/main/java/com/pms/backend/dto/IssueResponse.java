@@ -83,7 +83,11 @@ public class IssueResponse {
         res.setOriginalEstimateMin(issue.getOriginalEstimateMin());
         res.setRemainingEstimateMin(issue.getRemainingEstimateMin());
         res.setTimeSpentMin(issue.getTimeSpentMin());
-        res.setEstimates(DurationParser.formatMinutes(issue.getRemainingEstimateMin() != null && issue.getRemainingEstimateMin() > 0 ? issue.getRemainingEstimateMin() : issue.getOriginalEstimateMin()));
+        res.setEstimates(
+                issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0
+                        ? DurationParser.formatMinutes(issue.getOriginalEstimateMin())
+                        : null
+        );
 
         res.setDueDate(issue.getDueDate());
         res.setEnvironment(issue.getEnvironment());

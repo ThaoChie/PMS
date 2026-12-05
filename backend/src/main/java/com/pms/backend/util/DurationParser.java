@@ -17,6 +17,21 @@ public final class DurationParser {
     private DurationParser() {}
 
     /**
+     * Checks whether a non-blank duration string strictly matches valid positive duration tokens
+     * (rejects negative signs like "-2h" or arbitrary text like "abc").
+     */
+    public static boolean isValidDurationFormat(String input) {
+        if (input == null || input.isBlank()) {
+            return false;
+        }
+        String trimmed = input.trim().toLowerCase();
+        if (trimmed.startsWith("-") || trimmed.contains("-")) {
+            return false;
+        }
+        return trimmed.matches("^(?:\\d+(?:[.,]\\d+)?\\s*(?:d(?:ays?)?|ngày|h(?:(?:ou)?rs?)?|tiếng|giờ|m(?:in(?:ute)?s?)?|phút)?\\s*)+$");
+    }
+
+    /**
      * Parses a duration string like "2h30m", "1d 2h", "1.5h", "45m", "120" (plain minutes) into integer minutes.
      */
     public static Integer parseToMinutes(String input) {

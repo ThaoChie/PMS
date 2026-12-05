@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronDown, AlertTriangle, Share2, Trash2, RefreshCw, Pencil, Copy, Check, ExternalLink, GitFork, History, MessageSquare } from 'lucide-react';
+import { X, ChevronDown, AlertTriangle, Share2, Trash2, RefreshCw, Pencil, Copy, Check, ExternalLink, GitFork, History, MessageSquare, Eye, EyeOff } from 'lucide-react';
 import { issueService } from '../../../services/issueService';
 import { workflowService } from '../../../services/workflowService';
 import { memberService } from '../../../services/memberService';
 import { useProjectStore } from '../../../store/projectStore';
-import { mapUserResponseToUser } from '../../../store/authStore';
+import { mapUserResponseToUser, useAuthStore } from '../../../store/authStore';
+import { getLocalTodayKey } from '../../../utils/dateUtils';
+import { toast } from '../../../store/toastStore';
 import type { Role, Issue, CustomField } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
 import AttributesPanel from './AttributesPanel';
@@ -31,6 +33,14 @@ const STATUS_BADGE: Record<string, string> = {
   'Pending Approval': 'text-blue-700 bg-blue-50 border-blue-200',
   'Done': 'text-emerald-700 bg-emerald-50 border-emerald-200',
 };
+
+function getStatusBadgeClass(status: string, statusCategory?: string): string {
+  const cat = statusCategory?.toUpperCase();
+  if (cat === 'DONE') return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+  if (cat === 'IN_PROGRESS') return 'text-blue-700 bg-blue-50 border-blue-200';
+  if (cat === 'TODO') return 'text-gray-700 bg-gray-100 border-gray-300';
+  return STATUS_BADGE[status] || 'text-gray-700 bg-gray-100 border-gray-300';
+}
 
 interface IssueDetailDrawerProps {
   issueId: string;
@@ -64,10 +74,18 @@ export default function IssueDetailDrawer({
   const [copiedLink, setCopiedLink] = useState(false);
   const [activityTab, setActivityTab] = useState<'comments' | 'history'>('comments');
 
+  const currentUser = useAuthStore((s) => s.user);
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
   const isProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
-  const canEdit = !isProjectClosed;
   const isPmOrAdmin = role === 'pm' || role === 'admin';
+  const isReporterOrAssignee = Boolean(
+    currentUser?.id &&
+      (String(issue?.reporter?.id) === String(currentUser.id) ||
+        String(issue?.assignee?.id) === String(currentUser.id))
+  );
+  const canEdit = !isProjectClosed && (isPmOrAdmin || isReporterOrAssignee);
+  const canTransition = !isProjectClosed;
+  const canComment = !isProjectClosed;
   const canDelete =
     canEdit &&
     (isPmOrAdmin ||
@@ -79,6 +97,7 @@ export default function IssueDetailDrawer({
   // Edit form state (for full form toggle)
   const [isEditing, setIsEditing] = useState(false);
   const [projectMembers, setProjectMembers] = useState<Array<{ id: string; name: string }>>([]);
+  const [projectEpics, setProjectEpics] = useState<Array<{ key: string; summary: string }>>([]);
   const [editForm, setEditForm] = useState({
     summary: '',
     description: '',
@@ -88,6 +107,8 @@ export default function IssueDetailDrawer({
     dueDate: '',
     estimates: '',
     environment: '',
+    labels: '',
+    epicLink: '',
   });
   const [editCustomFields, setEditCustomFields] = useState<Record<string, string>>({});
 
@@ -132,9 +153,14 @@ export default function IssueDetailDrawer({
         projectId: String(raw.projectId || ''),
         projectKey: raw.projectKey,
         projectName: raw.projectName,
+        epicLink: raw.epicLink || undefined,
+        epicId: raw.epicId,
+        parentId: raw.parentId,
+        parentKey: raw.parentKey,
         createdAt: raw.createdAt || '',
         updatedAt: raw.updatedAt || '',
         version: raw.version,
+        isWatching: Boolean(raw.isWatching ?? raw.watching),
         customFields: (raw.customFields || []).map((cf: any) => ({
           id: cf.id || cf.fieldId,
           fieldId: cf.fieldId || cf.id,
@@ -160,6 +186,8 @@ export default function IssueDetailDrawer({
         dueDate: loaded.dueDate || '',
         estimates: loaded.estimates || '',
         environment: loaded.environment || '',
+        labels: (loaded.labels || []).join(', '),
+        epicLink: loaded.epicLink || '',
       });
 
       // Load available transitions
@@ -215,6 +243,20 @@ export default function IssueDetailDrawer({
           );
         })
         .catch(() => setProjectMembers([]));
+
+      issueService
+        .getIssues(issue.projectId, { type: 'EPIC', size: 100 })
+        .then((res) => {
+          const raw: any = res?.data;
+          const list = Array.isArray(raw) ? raw : raw?.content || [];
+          setProjectEpics(
+            list.map((ep: any) => ({
+              key: ep.key || ep.issueKey,
+              summary: ep.summary || '',
+            }))
+          );
+        })
+        .catch(() => setProjectEpics([]));
     }
   }, [issue?.projectId]);
 
@@ -311,11 +353,16 @@ export default function IssueDetailDrawer({
   }
 
   async function handleSaveSummary() {
-    setEditingSummary(false);
     if (!issue || !summaryValue.trim() || summaryValue.trim() === issue.summary) {
+      setEditingSummary(false);
       setSummaryValue(issue?.summary || '');
       return;
     }
+    if (summaryValue.trim().length > 255) {
+      toast.error('Tên công việc không được vượt quá 255 ký tự.');
+      return;
+    }
+    setEditingSummary(false);
     await handleInlineUpdate({ summary: summaryValue.trim() });
   }
 
@@ -328,6 +375,23 @@ export default function IssueDetailDrawer({
   }
 
   async function handleUpdateField(field: string, value: any) {
+    if (!issue) return;
+    if (field === 'epicLink') {
+      setActionLoading(true);
+      setErrorMessage(null);
+      isSelfUpdatingRef.current = true;
+      try {
+        await issueService.setEpic(issue.key, value || null);
+        await fetchDetail();
+        onUpdated?.();
+      } catch (err: any) {
+        setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể cập nhật liên kết Epic');
+      } finally {
+        isSelfUpdatingRef.current = false;
+        setActionLoading(false);
+      }
+      return;
+    }
     if (field === 'customFields') {
       await handleInlineUpdate({ customFields: value });
     } else {
@@ -346,6 +410,8 @@ export default function IssueDetailDrawer({
       dueDate: issue.dueDate || '',
       estimates: issue.estimates || '',
       environment: issue.environment || '',
+      labels: (issue.labels || []).join(', '),
+      epicLink: issue.epicLink || '',
     });
     const cfMap: Record<string, string> = {};
     (issue.customFields || []).forEach((cf) => {
@@ -358,10 +424,26 @@ export default function IssueDetailDrawer({
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!issue || !editForm.summary.trim()) return;
+    if (editForm.summary.trim().length > 255) {
+      setErrorMessage('Tên công việc không được vượt quá 255 ký tự.');
+      return;
+    }
+    if (editForm.dueDate && editForm.dueDate !== (issue.dueDate || '') && editForm.dueDate < getLocalTodayKey()) {
+      setErrorMessage('Hạn chót phải lớn hơn hoặc bằng ngày hiện tại.');
+      return;
+    }
 
     setActionLoading(true);
     setErrorMessage(null);
     try {
+      const parsedLabels = Array.from(
+        new Set(
+          editForm.labels
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
       const payload: any = {
         summary: editForm.summary.trim(),
         description: editForm.description || '',
@@ -372,13 +454,21 @@ export default function IssueDetailDrawer({
         dueDate: editForm.dueDate || null,
         clearDueDate: !editForm.dueDate,
         environment: editForm.environment ? editForm.environment.trim() : null,
-        estimates: editForm.estimates ? editForm.estimates.trim() : null,
+        estimates: editForm.estimates ? editForm.estimates.trim() : '',
+        labels: parsedLabels,
         ...(issue.customFields && issue.customFields.length > 0 ? { customFields: editCustomFields } : {}),
         version: issue.version,
       };
 
       isSelfUpdatingRef.current = true;
       await issueService.updateIssue(issue.key, payload, issue.version);
+      if (
+        String(editForm.type || '').toUpperCase() !== 'EPIC' &&
+        String(editForm.type || '').toUpperCase() !== 'SUB_TASK' &&
+        editForm.epicLink !== (issue.epicLink || '')
+      ) {
+        await issueService.setEpic(issue.key, editForm.epicLink || null);
+      }
       setIsEditing(false);
       await fetchDetail();
       onUpdated?.();
@@ -428,19 +518,25 @@ export default function IssueDetailDrawer({
               <div className="relative inline-block">
                 <button
                   type="button"
-                  disabled={actionLoading || !canEdit}
-                  onClick={() => canEdit && setShowTypeMenu((s) => !s)}
+                  disabled={actionLoading || !canEdit || isSubtask}
+                  onClick={() => canEdit && !isSubtask && setShowTypeMenu((s) => !s)}
                   className={`text-[10px] font-medium px-2 py-1 rounded border flex items-center gap-1 transition-colors ${
-                    canEdit ? 'cursor-pointer hover:border-[#1A1A1A]' : 'cursor-default opacity-80'
+                    canEdit && !isSubtask ? 'cursor-pointer hover:border-[#1A1A1A]' : 'cursor-default opacity-80'
                   } ${
                     issue.type === 'Bug' || issue.type === 'BUG'
                       ? 'text-[#E53E3E] bg-[#FDECEC] border-[#E53E3E]/20'
                       : 'text-[#6B6B70] bg-[#F7F7F8] border-[#E5E5E7]'
                   }`}
-                  title={canEdit ? 'Nhấp để đổi loại công việc' : 'Dự án đã đóng (chỉ xem)'}
+                  title={
+                    !canEdit
+                      ? 'Dự án đã đóng (chỉ xem)'
+                      : isSubtask
+                      ? "Dùng nút 'Tách thành công việc độc lập' để chuyển đổi Sub-task"
+                      : 'Nhấp để đổi loại công việc'
+                  }
                 >
                   <span>{issue.type}</span>
-                  {canEdit && <ChevronDown className="w-2.5 h-2.5 opacity-60" />}
+                  {canEdit && !isSubtask && <ChevronDown className="w-2.5 h-2.5 opacity-60" />}
                 </button>
 
                 {showTypeMenu && (
@@ -472,6 +568,7 @@ export default function IssueDetailDrawer({
               <input
                 type="text"
                 autoFocus
+                maxLength={255}
                 value={summaryValue}
                 onChange={(e) => setSummaryValue(e.target.value)}
                 onKeyDown={(e) => {
@@ -524,6 +621,37 @@ export default function IssueDetailDrawer({
                 <Pencil className="w-4 h-4" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={async () => {
+                if (!issue || actionLoading) return;
+                const nextWatching = !issue.isWatching;
+                try {
+                  if (nextWatching) {
+                    await issueService.watchIssue(issue.key);
+                  } else {
+                    await issueService.unwatchIssue(issue.key);
+                  }
+                  setIssue((prev) => (prev ? { ...prev, isWatching: nextWatching } : prev));
+                  toast.success(
+                    nextWatching
+                      ? `Đã theo dõi công việc ${issue.key}`
+                      : `Đã bỏ theo dõi công việc ${issue.key}`
+                  );
+                  onUpdated?.();
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái theo dõi');
+                }
+              }}
+              className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors ${
+                issue.isWatching
+                  ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                  : 'text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
+              }`}
+              title={issue.isWatching ? 'Đang theo dõi — Nhấn để bỏ theo dõi' : 'Theo dõi công việc'}
+            >
+              {issue.isWatching ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -624,15 +752,15 @@ export default function IssueDetailDrawer({
           <div className="relative">
             <button
               type="button"
-              onClick={() => canEdit && setShowStatusMenu((s) => !s)}
-              disabled={actionLoading || !canEdit}
-              title={!canEdit ? 'Dự án đã đóng — không thể chuyển trạng thái' : undefined}
+              onClick={() => canTransition && setShowStatusMenu((s) => !s)}
+              disabled={actionLoading || !canTransition}
+              title={!canTransition ? 'Dự án đã đóng — không thể chuyển trạng thái' : undefined}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-70 disabled:cursor-not-allowed ${
-                STATUS_BADGE[issue.status] || 'text-[#1A1A1A] bg-[#F7F7F8] border-[#E5E5E7]'
+                getStatusBadgeClass(issue.status, issue.statusCategory)
               }`}
             >
               {issue.status}
-              {canEdit && <ChevronDown className="w-3 h-3" />}
+              {canTransition && <ChevronDown className="w-3 h-3" />}
             </button>
 
             {showStatusMenu && (
@@ -674,6 +802,7 @@ export default function IssueDetailDrawer({
               <input
                 type="text"
                 required
+                maxLength={255}
                 value={editForm.summary}
                 onChange={(e) => setEditForm((f) => ({ ...f, summary: e.target.value }))}
                 className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A]"
@@ -698,14 +827,20 @@ export default function IssueDetailDrawer({
                 </label>
                 <select
                   value={editForm.type}
+                  disabled={isSubtask}
                   onChange={(e) => setEditForm((f) => ({ ...f, type: e.target.value as any }))}
-                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A] disabled:bg-[#F7F7F8] disabled:text-[#6B6B70]"
                 >
-                  <option value="TASK">Task</option>
-                  <option value="BUG">Bug</option>
-                  <option value="STORY">Story</option>
-                  <option value="EPIC">Epic</option>
-                  <option value="SUB_TASK">Sub-task</option>
+                  {isSubtask ? (
+                    <option value="SUB_TASK">Sub-task</option>
+                  ) : (
+                    <>
+                      <option value="TASK">Task</option>
+                      <option value="BUG">Bug</option>
+                      <option value="STORY">Story</option>
+                      <option value="EPIC">Epic</option>
+                    </>
+                  )}
                 </select>
               </div>
 
@@ -731,7 +866,6 @@ export default function IssueDetailDrawer({
               <div>
                 <label className="flex items-center gap-1 text-xs font-semibold text-[#1A1A1A] mb-1.5">
                   <span>Người thực hiện</span>
-                  <span className="text-[#E53E3E] font-bold">*</span>
                 </label>
                 <select
                   value={editForm.assigneeId}
@@ -750,10 +884,10 @@ export default function IssueDetailDrawer({
               <div>
                 <label className="flex items-center gap-1 text-xs font-semibold text-[#1A1A1A] mb-1.5">
                   <span>Hạn chót</span>
-                  <span className="text-[#E53E3E] font-bold">*</span>
                 </label>
                 <input
                   type="date"
+                  min={getLocalTodayKey()}
                   value={editForm.dueDate}
                   onChange={(e) => setEditForm((f) => ({ ...f, dueDate: e.target.value }))}
                   className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
@@ -787,6 +921,44 @@ export default function IssueDetailDrawer({
                   placeholder="Staging, Production..."
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">
+                  Nhãn (Labels)
+                </label>
+                <input
+                  type="text"
+                  value={editForm.labels}
+                  onChange={(e) => setEditForm((f) => ({ ...f, labels: e.target.value }))}
+                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A]"
+                  placeholder="frontend, urgent..."
+                />
+              </div>
+
+              {String(editForm.type || '').toUpperCase() !== 'EPIC' &&
+                String(editForm.type || '').toUpperCase() !== 'SUB_TASK' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">
+                      Liên kết Epic
+                    </label>
+                    <select
+                      value={editForm.epicLink}
+                      onChange={(e) => setEditForm((f) => ({ ...f, epicLink: e.target.value }))}
+                      className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
+                    >
+                      <option value="">-- Không liên kết Epic --</option>
+                      {projectEpics
+                        .filter((ep) => ep.key !== issue.key)
+                        .map((ep) => (
+                          <option key={ep.key} value={ep.key}>
+                            {ep.key} — {ep.summary}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
             </div>
 
             {issue.customFields && issue.customFields.length > 0 && (
@@ -917,6 +1089,7 @@ export default function IssueDetailDrawer({
               <AttributesPanel
                 issue={issue}
                 projectMembers={projectMembers}
+                projectEpics={projectEpics}
                 canEdit={canEdit}
                 onUpdateField={handleUpdateField}
               />
@@ -1008,7 +1181,8 @@ export default function IssueDetailDrawer({
                   issueKey={issue.key}
                   projectId={issue.projectId}
                   role={role}
-                  canEdit={canEdit}
+                  canEdit={canComment}
+                  hideHeader
                   onChanged={() => onUpdated?.()}
                 />
               ) : (

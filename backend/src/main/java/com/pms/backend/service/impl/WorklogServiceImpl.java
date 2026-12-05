@@ -81,30 +81,26 @@ public class WorklogServiceImpl implements IWorklogService {
             projectSecurity.assertProjectWritable(issue.getProject());
         }
 
-        // Check permission: Assignee, Project Manager or System Admin can log work
+        // Check permission: Only Assignee can log work (UC008)
         boolean isAssignee = issue.getAssignee() != null && issue.getAssignee().getId().equals(currentUser.getId());
-        boolean isPmOrAdmin = projectSecurity != null && projectSecurity.isPmOrAdmin(issue.getProject().getId());
-
-        if (!isAssignee && !isPmOrAdmin) {
-            throw new ForbiddenException(ErrorCode.FORBIDDEN, "Chỉ người được giao việc hoặc Quản trị viên dự án mới có quyền ghi nhận thời gian làm việc");
-        }
-
-        // If issue was unassigned, assign to currentUser who is logging work
-        if (issue.getAssignee() == null) {
-            issue.setAssignee(currentUser);
+        if (!isAssignee) {
+            throw new ForbiddenException(ErrorCode.FORBIDDEN, "Chỉ người được phân công (Assignee) mới có quyền ghi nhận thời gian làm việc");
         }
 
         // Parse time spent
+        if (!DurationParser.isValidDurationFormat(request.getTimeSpent())) {
+            throw new ValidationException("Thời gian làm việc không hợp lệ (ví dụ hợp lệ: 2h 30m, không nhập số âm)");
+        }
         int spentMinutes = DurationParser.parseToMinutes(request.getTimeSpent());
         if (spentMinutes <= 0) {
             throw new ValidationException("Thời gian làm việc không hợp lệ hoặc phải lớn hơn 0");
         }
 
-        // Validate date <= today (with 1-day timezone tolerance to account for UTC server vs UTC+7 client)
-        LocalDate workDate = request.getDate() != null ? request.getDate() : LocalDate.now();
-        LocalDate maxAllowedDate = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1);
-        if (workDate.isAfter(maxAllowedDate)) {
-            throw new ValidationException("Ngày ghi nhận công việc không được vượt quá hôm nay");
+        // Validate date <= today in UTC+7 (Asia/Ho_Chi_Minh)
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDate workDate = request.getDate() != null ? request.getDate() : today;
+        if (workDate.isAfter(today)) {
+            throw new ValidationException("Ngày ghi nhận công việc không được lớn hơn hôm nay");
         }
 
         // Auto adjust remaining estimate

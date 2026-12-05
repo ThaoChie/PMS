@@ -309,7 +309,9 @@ public class IssueSearchDao {
         if (targetIds != null && !targetIds.isEmpty()) {
             query.where(root.get("project").get("id").in(targetIds));
         }
-        query.orderBy(cb.asc(cb.lower(root.get("name"))));
-        return entityManager.createQuery(query).getResultList();
+        query.orderBy(cb.asc(root.get("name")));
+        List<String> labels = new java.util.ArrayList<>(entityManager.createQuery(query).getResultList());
+        labels.sort(String.CASE_INSENSITIVE_ORDER);
+        return labels;
     }
 }

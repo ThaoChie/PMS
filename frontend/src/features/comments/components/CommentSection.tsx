@@ -23,6 +23,8 @@ interface CommentSectionProps {
   role?: Role;
   /** Có cho phép thêm/sửa/xóa bình luận không (false khi dự án đã đóng) */
   canEdit?: boolean;
+  /** Ẩn tiêu đề phụ khi đã có tab bar phía trên */
+  hideHeader?: boolean;
   /** Gọi lại sau khi thêm/sửa/xóa bình luận */
   onChanged?: () => void;
 }
@@ -46,6 +48,7 @@ export default function CommentSection({
   projectId,
   role,
   canEdit = true,
+  hideHeader = false,
   onChanged,
 }: CommentSectionProps) {
   const currentUser = useAuthStore((s) => s.user);
@@ -170,13 +173,15 @@ export default function CommentSection({
 
   return (
     <div className="mb-5">
-      <div className="flex items-center gap-1.5 mb-2">
-        <MessageSquare className="w-3.5 h-3.5 text-[#6B6B70]" />
-        <h4 className="text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider">
-          {MESSAGES.COMMENT.SECTION_TITLE}
-          {comments.length > 0 && ` (${comments.length})`}
-        </h4>
-      </div>
+      {!hideHeader && (
+        <div className="flex items-center gap-1.5 mb-2">
+          <MessageSquare className="w-3.5 h-3.5 text-[#6B6B70]" />
+          <h4 className="text-[10px] font-semibold text-[#9B9B9F] uppercase tracking-wider">
+            {MESSAGES.COMMENT.SECTION_TITLE}
+            {comments.length > 0 && ` (${comments.length})`}
+          </h4>
+        </div>
+      )}
 
       {loading && <LoadingSkeleton lines={3} className="mb-3" />}
 

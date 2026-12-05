@@ -22,11 +22,12 @@ export async function resolveFrontendUrl() {
 }
 
 function validateLocalhost() {
+  if (process.env.ALLOW_REMOTE === '1') return;
   const url = new URL(BACKEND_URL);
   const h = url.hostname;
   if (h !== 'localhost' && h !== '127.0.0.1' && h !== '0.0.0.0' && h !== '::1') {
     throw new Error(
-      `TỪ CHỐI CHẠY: Backend URL '${BACKEND_URL}' không phải localhost. Chỉ chạy E2E trên dev local.`
+      `TỪ CHỐI CHẠY: Backend URL '${BACKEND_URL}' không phải localhost. Đặt ALLOW_REMOTE=1 nếu muốn chạy trên production/staging.`
     );
   }
 }

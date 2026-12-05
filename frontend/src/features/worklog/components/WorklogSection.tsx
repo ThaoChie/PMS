@@ -6,6 +6,7 @@ import { mapUserResponseToUser, useAuthStore } from '../../../store/authStore';
 import { toast } from '../../../store/toastStore';
 import { MESSAGES } from '../../../constants/messages';
 import { formatDuration, parseDuration } from '../../../utils/duration';
+import { getLocalTodayKey } from '../../../utils/dateUtils';
 import LoadingSkeleton from '../../../components/common/LoadingSkeleton';
 import ErrorState from '../../../components/common/ErrorState';
 import LogWorkModal from './LogWorkModal';
@@ -41,7 +42,7 @@ function mapWorklog(raw: any): Worklog {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getLocalTodayKey();
 }
 
 export default function WorklogSection({
@@ -104,8 +105,7 @@ export default function WorklogSection({
   // Luu y: authStore.mapUserResponseToUser chuan hoa role ve CHU THUONG
   // ('admin' | 'pm' | 'member'). So sanh voi 'ADMIN' chu hoa luon sai,
   // va 'systemRole' khong ton tai -> truoc day Admin khong bao gio ghi nhan duoc thoi gian.
-  const isPmOrAdmin = role === 'pm' || role === 'admin' || currentUser?.role === 'admin';
-  const canLog = canEdit && (isAssignee || isPmOrAdmin);
+  const canLog = canEdit && isAssignee;
 
   async function handleLogWork(timeSpent: string, date: string, comment?: string) {
     const minutes = parseDuration(timeSpent);

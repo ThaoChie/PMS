@@ -97,6 +97,7 @@ export interface Issue {
   createdAt: string;
   updatedAt: string;
   version?: number;
+  isWatching?: boolean;
 }
 
 export type CustomFieldType = 'TEXT' | 'NUMBER' | 'DATE' | 'DROPDOWN' | 'CHECKBOX';

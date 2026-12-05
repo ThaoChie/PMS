@@ -3,9 +3,10 @@ import { X, Clock, AlertCircle } from 'lucide-react';
 import DurationInput from '../../../components/common/DurationInput';
 import { MESSAGES } from '../../../constants/messages';
 import { parseDuration } from '../../../utils/duration';
+import { getLocalTodayKey } from '../../../utils/dateUtils';
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getLocalTodayKey();
 }
 
 interface LogWorkModalProps {

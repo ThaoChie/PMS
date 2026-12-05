@@ -5,6 +5,7 @@ import type { IssueStatusHistoryItem } from '../../../types';
 import UserAvatar from '../../../components/common/UserAvatar';
 import { formatDateTime } from '../../../utils/date';
 import LoadingSkeleton from '../../../components/common/LoadingSkeleton';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 
 interface IssueHistoryTimelineProps {
   issueKey: string;
@@ -36,6 +37,16 @@ export default function IssueHistoryTimeline({ issueKey, refreshTrigger }: Issue
     fetchHistory();
   }, [fetchHistory, refreshTrigger]);
 
+  useEffect(() => {
+    const handleIssueChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.issueKey && detail.issueKey.toUpperCase() !== issueKey.toUpperCase()) return;
+      fetchHistory();
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+  }, [fetchHistory, issueKey]);
+
   if (loading) {
     return <LoadingSkeleton lines={3} className="py-2" />;
   }
@@ -60,7 +71,7 @@ export default function IssueHistoryTimeline({ issueKey, refreshTrigger }: Issue
     return (
       <div className="py-8 text-center text-xs text-[#9B9B9F] border border-dashed border-[#E5E5E7] rounded-lg bg-[#FAF9F8]">
         <History className="w-5 h-5 mx-auto mb-1.5 text-[#C5C5C8]" />
-        Chưa có lịch sử chuyển trạng thái nào
+        Chưa có lịch sử hoạt động nào
       </div>
     );
   }
@@ -70,6 +81,7 @@ export default function IssueHistoryTimeline({ issueKey, refreshTrigger }: Issue
       {history.map((item) => {
         const authorName = item.changedBy?.fullName || item.changedBy?.name || item.changedBy?.email || 'Hệ thống';
         const initials = item.changedBy?.initials || authorName.slice(0, 2).toUpperCase();
+        const isActivityEntry = item.fromStatus === 'ACTIVITY' || (typeof item.id === 'number' && item.id < 0);
         const fromStatus = item.fromStatus || 'Khởi tạo';
         const toStatus = item.toStatus;
 
@@ -100,16 +112,22 @@ export default function IssueHistoryTimeline({ issueKey, refreshTrigger }: Issue
                 </div>
               </div>
 
-              {/* Status Transition Badge */}
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="px-2 py-0.5 bg-[#F7F7F8] border border-[#E5E5E7] rounded text-[#6B6B70] text-[11px] font-medium">
-                  {fromStatus}
-                </span>
-                <ArrowRight className="w-3 h-3 text-[#9B9B9F]" />
-                <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-800 text-[11px] font-semibold">
+              {/* Status Transition Badge or Activity Badge */}
+              {isActivityEntry ? (
+                <span className="px-2 py-0.5 bg-blue-50 border border-blue-200 rounded text-blue-700 text-[11px] font-semibold">
                   {toStatus}
                 </span>
-              </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="px-2 py-0.5 bg-[#F7F7F8] border border-[#E5E5E7] rounded text-[#6B6B70] text-[11px] font-medium">
+                    {fromStatus}
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-[#9B9B9F]" />
+                  <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-800 text-[11px] font-semibold">
+                    {toStatus}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Required Fields & Comment Details */}

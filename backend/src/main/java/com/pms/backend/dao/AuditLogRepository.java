@@ -12,6 +12,7 @@ import java.util.List;
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     List<AuditLog> findByProjectIdOrderByCreatedAtDesc(Long projectId);
     Page<AuditLog> findByProjectIdOrderByCreatedAtDesc(Long projectId, Pageable pageable);
+    List<AuditLog> findByEntityTypeAndEntityIdOrderByCreatedAtAsc(String entityType, Long entityId);
 
     @Query("SELECT a FROM AuditLog a WHERE a.projectId IN :projectIds ORDER BY a.createdAt DESC")
     List<AuditLog> findRecentActivitiesForProjects(@Param("projectIds") List<Long> projectIds, Pageable pageable);

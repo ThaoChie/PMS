@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { Issue } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
-import { isDueDateOverdue } from '../../../utils/dateUtils';
+import { isDueDateOverdue, getLocalTodayKey } from '../../../utils/dateUtils';
 import { isIssueDone } from '../../dashboard/dashboardStats';
 import UserAvatar from '../../../components/common/UserAvatar';
 import PriorityTag from '../../../components/common/PriorityTag';
@@ -14,6 +14,7 @@ import { Paperclip, Pencil, UserMinus, Calendar, Clock, Monitor } from 'lucide-r
 interface AttributesPanelProps {
   issue: Issue;
   projectMembers?: Array<{ id: string; name: string }>;
+  projectEpics?: Array<{ key: string; summary: string }>;
   canEdit?: boolean;
   onUpdateField?: (field: string, value: any) => Promise<void>;
 }
@@ -21,6 +22,7 @@ interface AttributesPanelProps {
 export default function AttributesPanel({
   issue,
   projectMembers = [],
+  projectEpics = [],
   canEdit = true,
   onUpdateField,
 }: AttributesPanelProps) {
@@ -38,9 +40,12 @@ export default function AttributesPanel({
   }) {
     return (
       <div className="flex items-center gap-3 py-2 px-3 border-b border-[#F0F0F1] last:border-0 hover:bg-[#FAF9F8] transition-colors">
-        <span className="text-xs text-[#9B9B9F] w-32 shrink-0 flex items-center gap-1">
-          <span>{label}</span>
-          {required && <span className="text-[#E53E3E] font-bold">*</span>}
+        <span
+          className="text-xs text-[#9B9B9F] w-32 shrink-0 flex items-center gap-1 min-w-0"
+          title={typeof label === 'string' ? label : undefined}
+        >
+          <span className="truncate">{label}</span>
+          {required && <span className="text-[#E53E3E] font-bold shrink-0">*</span>}
         </span>
         <div className="flex-1 text-xs text-[#1A1A1A] min-w-0">{children}</div>
       </div>
@@ -50,7 +55,7 @@ export default function AttributesPanel({
   return (
     <div className="border border-[#E5E5E7] rounded-lg overflow-hidden bg-white shadow-sm">
       {/* Assignee */}
-      <AttrRow label="Người thực hiện" required={true}>
+      <AttrRow label="Người thực hiện">
         {editingField === 'assignee' && canEdit && onUpdateField ? (
           <select
             autoFocus
@@ -147,12 +152,13 @@ export default function AttributesPanel({
       </AttrRow>
 
       {/* Due Date */}
-      <AttrRow label="Hạn chót" required={true}>
+      <AttrRow label="Hạn chót">
         {editingField === 'dueDate' && canEdit && onUpdateField ? (
           <div className="flex items-center gap-1.5">
             <input
               type="date"
               autoFocus
+              min={getLocalTodayKey()}
               defaultValue={issue.dueDate || ''}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
@@ -164,6 +170,10 @@ export default function AttributesPanel({
               onBlur={async (e) => {
                 setEditingField(null);
                 const val = e.target.value;
+                if (val && val !== (issue.dueDate || '') && val < getLocalTodayKey()) {
+                  toast.error('Hạn chót phải lớn hơn hoặc bằng ngày hiện tại.');
+                  return;
+                }
                 if (val !== (issue.dueDate || '')) {
                   await onUpdateField('dueDate', val || null);
                 }
@@ -235,6 +245,10 @@ export default function AttributesPanel({
             onBlur={async (e) => {
               setEditingField(null);
               const val = e.target.value.trim();
+              if (val && !/^(?:\d+(?:[.,]\d+)?\s*(?:d(?:ays?)?|ngày|h(?:(?:ou)?rs?)?|tiếng|giờ|m(?:in(?:ute)?s?)?|phút)?\s*)+$/i.test(val)) {
+                toast.error('Định dạng ước tính không hợp lệ (ví dụ: 2d 4h, 30m).');
+                return;
+              }
               if (val !== (issue.estimates || '')) {
                 await onUpdateField('estimates', val || null);
               }
@@ -437,7 +451,7 @@ export default function AttributesPanel({
                 }`}
                 title={canEdit ? `Nhấp để sửa ${fieldName}` : undefined}
               >
-                <div className="flex items-center gap-1.5 truncate">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                   {cf.value ? (
                     cf.type === 'CHECKBOX' ? (
                       <span className={`text-xs font-medium ${cf.value === 'true' ? 'text-emerald-600' : 'text-[#9B9B9F]'}`}>
@@ -447,7 +461,7 @@ export default function AttributesPanel({
                       <span className="truncate">{cf.value}</span>
                     )
                   ) : (
-                    <span className="text-[#9B9B9F] italic">+ Thêm {fieldName}</span>
+                    <span className="text-[#9B9B9F] italic truncate">+ Thêm {fieldName}</span>
                   )}
                 </div>
                 {canEdit && onUpdateField && (
@@ -460,27 +474,119 @@ export default function AttributesPanel({
       })}
 
       {/* Labels */}
-      {issue.labels && issue.labels.length > 0 && (
-        <AttrRow label="Nhãn">
-          <div className="flex flex-wrap gap-1 py-1">
-            {issue.labels.map((l) => (
-              <span
-                key={l}
-                className="text-[10px] px-1.5 py-0.5 rounded bg-[#F7F7F8] border border-[#E5E5E7] text-[#6B6B70]"
-              >
-                {l}
-              </span>
-            ))}
-          </div>
-        </AttrRow>
-      )}
+      <AttrRow label="Nhãn">
+        {editingField === 'labels' && canEdit && onUpdateField ? (
+          <input
+            type="text"
+            autoFocus
+            defaultValue={(issue.labels || []).join(', ')}
+            placeholder="frontend, urgent (cách nhau bằng dấu phẩy)"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                (e.target as HTMLInputElement).blur();
+              } else if (e.key === 'Escape') {
+                setEditingField(null);
+              }
+            }}
+            onBlur={async (e) => {
+              setEditingField(null);
+              const parsed = Array.from(
+                new Set(
+                  e.target.value
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                )
+              );
+              const prev = (issue.labels || []).join(',');
+              if (parsed.join(',') !== prev) {
+                await onUpdateField('labels', parsed);
+              }
+            }}
+            className="w-full text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-0.5 focus:outline-none"
+          />
+        ) : (
+          <button
+            type="button"
+            disabled={!canEdit}
+            onClick={() => canEdit && onUpdateField && setEditingField('labels')}
+            className={`flex items-center justify-between w-full text-left py-1 px-1.5 -mx-1.5 rounded transition-colors group ${
+              canEdit && onUpdateField ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+            }`}
+            title={canEdit ? 'Nhấp để thêm hoặc sửa nhãn' : undefined}
+          >
+            <div className="flex flex-wrap gap-1 min-w-0">
+              {issue.labels && issue.labels.length > 0 ? (
+                issue.labels.map((l) => (
+                  <span
+                    key={l}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-[#F7F7F8] border border-[#E5E5E7] text-[#6B6B70]"
+                  >
+                    {l}
+                  </span>
+                ))
+              ) : (
+                <span className="text-[#9B9B9F] italic">+ Thêm nhãn</span>
+              )}
+            </div>
+            {canEdit && onUpdateField && (
+              <Pencil className="w-3 h-3 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1" />
+            )}
+          </button>
+        )}
+      </AttrRow>
 
       {/* Epic Link */}
-      {issue.epicLink && (
-        <AttrRow label="Liên kết Epic">
-          <span className="font-mono text-[11px] text-[#6B6B70]">{issue.epicLink}</span>
-        </AttrRow>
-      )}
+      {String(issue.type || '').toUpperCase() !== 'EPIC' &&
+        String(issue.type || '').toUpperCase() !== 'SUB_TASK' && (
+          <AttrRow label="Liên kết Epic">
+            {editingField === 'epicLink' && canEdit && onUpdateField ? (
+              <select
+                autoFocus
+                defaultValue={issue.epicLink || ''}
+                onChange={async (e) => {
+                  const val = e.target.value;
+                  setEditingField(null);
+                  if (val !== (issue.epicLink || '')) {
+                    await onUpdateField('epicLink', val || null);
+                  }
+                }}
+                onBlur={() => setEditingField(null)}
+                className="w-full text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-1 focus:outline-none"
+              >
+                <option value="">-- Không liên kết Epic --</option>
+                {projectEpics
+                  .filter((ep) => ep.key !== issue.key)
+                  .map((ep) => (
+                    <option key={ep.key} value={ep.key}>
+                      {ep.key} — {ep.summary}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <button
+                type="button"
+                disabled={!canEdit}
+                onClick={() => canEdit && onUpdateField && setEditingField('epicLink')}
+                className={`flex items-center justify-between w-full text-left py-1 px-1.5 -mx-1.5 rounded transition-colors group ${
+                  canEdit && onUpdateField ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+                }`}
+                title={canEdit ? 'Nhấp để chọn hoặc gỡ Epic' : undefined}
+              >
+                {issue.epicLink ? (
+                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-700 font-medium">
+                    {issue.epicLink}
+                  </span>
+                ) : (
+                  <span className="text-[#9B9B9F] italic">+ Liên kết Epic</span>
+                )}
+                {canEdit && onUpdateField && (
+                  <Pencil className="w-3 h-3 text-[#9B9B9F] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1" />
+                )}
+              </button>
+            )}
+          </AttrRow>
+        )}
 
       {/* Attachments */}
       {issue.attachments && issue.attachments.length > 0 && (

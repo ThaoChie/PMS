@@ -3,6 +3,7 @@ import { Paperclip, Upload, Trash2, Download, Eye, X, FileText, Image as ImageIc
 import { issueService } from '../../../services/issueService';
 import { toast } from '../../../store/toastStore';
 import { resolveMediaUrl } from '../../../utils/mediaUrl';
+import ConfirmModal from '../../../components/common/ConfirmModal';
 
 export interface AttachmentItem {
   id: string | number;
@@ -60,6 +61,7 @@ export default function AttachmentSection({
 }: AttachmentSectionProps) {
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | number | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<AttachmentItem | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -277,7 +279,7 @@ export default function AttachmentSection({
                     <button
                       type="button"
                       disabled={deletingId === att.id}
-                      onClick={() => handleDelete(att.id)}
+                      onClick={() => setConfirmDeleteTarget(att)}
                       className="text-[#9B9B9F] hover:text-[#E53E3E] p-1 rounded hover:bg-white transition-colors disabled:opacity-50"
                       title="Xóa tệp đính kèm"
                     >
@@ -317,6 +319,21 @@ export default function AttachmentSection({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={!!confirmDeleteTarget}
+        title="Xóa tệp đính kèm"
+        message={`Bạn có chắc chắn muốn xóa tệp "${confirmDeleteTarget?.fileName || ''}" khỏi công việc này?`}
+        confirmLabel="Xóa tệp"
+        isDanger
+        onConfirm={async () => {
+          if (!confirmDeleteTarget) return;
+          const targetId = confirmDeleteTarget.id;
+          setConfirmDeleteTarget(null);
+          await handleDelete(targetId);
+        }}
+        onCancel={() => setConfirmDeleteTarget(null)}
+      />
     </div>
   );
 }
