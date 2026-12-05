@@ -1,6 +1,7 @@
 package com.pms.backend.controller;
 
 import com.pms.backend.service.impl.ProjectEventService;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,7 +20,9 @@ public class ProjectEventController {
 
     @GetMapping(value = {"/api/projects/{projectId}/events", "/projects/{projectId}/events"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @PreAuthorize("@projectSecurity.canView(#projectId)")
-    public SseEmitter streamProjectEvents(@PathVariable Long projectId) {
+    public SseEmitter streamProjectEvents(@PathVariable Long projectId, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-cache, no-transform");
+        response.setHeader("X-Accel-Buffering", "no");
         return projectEventService.subscribe(projectId);
     }
 }

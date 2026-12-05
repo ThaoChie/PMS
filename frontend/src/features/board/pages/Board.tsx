@@ -145,10 +145,12 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     setTotalProjectIssues(0);
   }, [currentProject?.id, resetQuickFilters]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!currentProject) return;
     const reqId = ++loadSeqRef.current;
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     setErrorMessage(null);
 
     try {
@@ -198,7 +200,7 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
     const handleIssuesChanged = (e: Event) => {
       const detail = (e as CustomEvent<IssueEventDetail>)?.detail;
       if (!detail?.projectId || !currentProject?.id || String(detail.projectId) === String(currentProject.id)) {
-        loadData();
+        loadData(true);
       }
     };
 

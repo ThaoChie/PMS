@@ -5,6 +5,7 @@ import {
 import { useProjectStore } from '../../store/projectStore';
 import { reportService } from '../../services/reportService';
 import type { ProgressPoint, ProgressReportResponse } from '../../types';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../utils/issueEvents';
 
 export const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
@@ -33,6 +34,18 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
   const [report, setReport] = useState<ProgressReportResponse | null>(null);
   const [hasEnoughData, setHasEnoughData] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    const handleIssuesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>)?.detail;
+      if (!detail?.projectId || !currentProject?.id || String(detail.projectId) === String(currentProject.id)) {
+        setReloadTick((t) => t + 1);
+      }
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     if (!currentProject?.id) {
@@ -42,7 +55,7 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
       return;
     }
 
-    setLoading(true);
+    if (reloadTick === 0) setLoading(true);
     reportService
       .getProgressReport(currentProject.id, from, to, metric)
       .then((res: any) => {
@@ -64,7 +77,7 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
         setHasEnoughData(false);
       })
       .finally(() => setLoading(false));
-  }, [currentProject?.id, from, to, metric]);
+  }, [currentProject?.id, from, to, metric, reloadTick]);
 
   if (loading) {
     return (

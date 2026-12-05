@@ -4,6 +4,7 @@ import type { IssueEventDetail } from '../utils/issueEvents';
 /**
  * Subscribes to server-sent events (SSE) for a project using fetch + Authorization header,
  * invoking `onIssueChanged` whenever any member creates, updates, transitions, or deletes an issue.
+ * Falls back to lightweight polling when SSE is disconnected and syncs on window focus.
  */
 export function subscribeToProjectEvents(
   projectId: string,
@@ -17,6 +18,8 @@ export function subscribeToProjectEvents(
   let activeController: AbortController | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let backoffMs = 2000;
+  let isSseConnected = false;
+  let hasConnectedOnce = false;
 
   const scheduleReconnect = () => {
     if (closed) return;
@@ -31,7 +34,10 @@ export function subscribeToProjectEvents(
   const connect = async () => {
     if (closed) return;
     const token = getAuthToken();
-    if (!token) return;
+    if (!token) {
+      scheduleReconnect();
+      return;
+    }
 
     activeController = new AbortController();
     try {
@@ -47,14 +53,21 @@ export function subscribeToProjectEvents(
       });
 
       if (!response.ok || !response.body) {
-        if (response.status === 401 || response.status === 403 || response.status === 404) {
+        isSseConnected = false;
+        if (response.status === 403 || response.status === 404) {
           return;
         }
         scheduleReconnect();
         return;
       }
 
+      isSseConnected = true;
       backoffMs = 2000;
+      if (hasConnectedOnce) {
+        onIssueChanged({ projectId });
+      }
+      hasConnectedOnce = true;
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
@@ -98,20 +111,46 @@ export function subscribeToProjectEvents(
         }
       }
 
+      isSseConnected = false;
       if (!closed) {
         scheduleReconnect();
       }
     } catch {
+      isSseConnected = false;
       if (!closed) {
         scheduleReconnect();
       }
     }
   };
 
+  const handleVisibilityOrFocus = () => {
+    if (closed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    onIssueChanged({ projectId });
+  };
+
+  // Fallback polling only when SSE is not connected (e.g. proxy blocks SSE)
+  const fallbackInterval = setInterval(() => {
+    if (closed || isSseConnected) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    onIssueChanged({ projectId });
+  }, 8000);
+
+  window.addEventListener('focus', handleVisibilityOrFocus);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+  }
+
   void connect();
 
   return () => {
     closed = true;
+    isSseConnected = false;
+    clearInterval(fallbackInterval);
+    window.removeEventListener('focus', handleVisibilityOrFocus);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;

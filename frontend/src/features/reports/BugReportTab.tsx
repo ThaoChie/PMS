@@ -7,6 +7,7 @@ import { reportService } from '../../services/reportService';
 import type { BugReportItem, BugReportResponse, Role } from '../../types';
 import { getPriorityDisplay } from '../../constants/enums';
 import { CustomTooltip } from './ProgressTab';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../utils/issueEvents';
 
 interface BugReportTabProps {
   role?: Role;
@@ -20,9 +21,21 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) =>
   const [report, setReport] = useState<BugReportResponse | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const effectiveRole = (currentProject?.myRole || role || '').toLowerCase();
   const canAccessBugReport = effectiveRole === 'pm' || effectiveRole === 'admin' || effectiveRole === 'qa';
+
+  useEffect(() => {
+    const handleIssuesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>)?.detail;
+      if (!detail?.projectId || !currentProject?.id || String(detail.projectId) === String(currentProject.id)) {
+        setReloadTick((t) => t + 1);
+      }
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     if (!currentProject?.id) {
@@ -40,7 +53,7 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) =>
       return;
     }
 
-    setLoading(true);
+    if (reloadTick === 0) setLoading(true);
     setForbidden(false);
     reportService
       .getBugReport(currentProject.id, from, to)
@@ -62,7 +75,7 @@ export const BugReportTab: React.FC<BugReportTabProps> = ({ role, from, to }) =>
         setData([]);
       })
       .finally(() => setLoading(false));
-  }, [currentProject?.id, from, to, canAccessBugReport]);
+  }, [currentProject?.id, from, to, canAccessBugReport, reloadTick]);
 
   if (loading) {
     return (

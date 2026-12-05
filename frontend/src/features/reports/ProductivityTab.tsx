@@ -13,6 +13,7 @@ import { ISSUE_TYPE_OPTIONS } from '../../constants/enums';
 import IssueTypeIcon from '../../components/common/IssueTypeIcon';
 import PriorityTag from '../../components/common/PriorityTag';
 import { getLocalTodayKey } from '../../utils/dateUtils';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../utils/issueEvents';
 
 interface ProductivityTabProps {
   role: Role;
@@ -138,6 +139,18 @@ export const ProductivityTab: React.FC<ProductivityTabProps> = ({ role, from: pr
     prevProjectIdRef.current = currentProject.id;
     fetchReport(Number(currentProject.id));
   }, [currentProject?.id, filter.from, filter.to, filter.sort, filter.overdueOnly]);
+
+  useEffect(() => {
+    if (!currentProject?.id) return;
+    const handleIssuesChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>)?.detail;
+      if (!detail?.projectId || String(detail.projectId) === String(currentProject.id)) {
+        fetchReport(Number(currentProject.id));
+      }
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssuesChanged);
+  }, [currentProject?.id, fetchReport]);
 
   // Combined list of all unique project members (deduplicated by actual userId)
   const allMembers = useMemo(() => {
