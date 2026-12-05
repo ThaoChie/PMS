@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -36,6 +37,7 @@ public class InvitationController {
         throw new IllegalStateException("User not authenticated");
     }
 
+    @Transactional
     @PostMapping({"/api/projects/{projectId}/invitations", "/projects/{projectId}/invitations"})
     @PreAuthorize("@projectSecurity.canInviteMember(#projectId)")
     public ApiResponse<InvitationResponse> createInvitation(@PathVariable Long projectId,
@@ -45,6 +47,7 @@ public class InvitationController {
         return ApiResponse.success(InvitationResponse.from(invitation));
     }
 
+    @Transactional(readOnly = true)
     @GetMapping({"/api/projects/{projectId}/invitations", "/projects/{projectId}/invitations"})
     @PreAuthorize("@projectSecurity.canInviteMember(#projectId)")
     public ApiResponse<List<InvitationResponse>> getProjectInvitations(@PathVariable Long projectId) {
@@ -52,6 +55,7 @@ public class InvitationController {
         return ApiResponse.success(invitations.stream().map(InvitationResponse::from).collect(Collectors.toList()));
     }
 
+    @Transactional(readOnly = true)
     @GetMapping({"/api/invitations/mine", "/invitations/mine"})
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<List<InvitationResponse>> getMyInvitations(
@@ -63,6 +67,7 @@ public class InvitationController {
         return ApiResponse.success(invitations.stream().map(InvitationResponse::from).collect(Collectors.toList()));
     }
 
+    @Transactional(readOnly = true)
     @GetMapping({"/api/invitations/{id:\\d+}", "/invitations/{id:\\d+}"})
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<InvitationResponse> getInvitationById(@PathVariable Long id) {

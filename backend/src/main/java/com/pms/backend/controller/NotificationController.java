@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -40,6 +41,7 @@ public class NotificationController {
         return userService.getUserByEmail(auth.getName());
     }
 
+    @Transactional(readOnly = true)
     @GetMapping
     public ApiResponse<PageWrapper<NotificationResponse>> getNotifications(
             @RequestParam(required = false) String group,

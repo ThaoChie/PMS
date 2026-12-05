@@ -145,16 +145,22 @@ public class DatabaseConfig {
         }
         config.setDriverClassName("org.postgresql.Driver");
 
-        // Optimal pool sizing for free tier cloud environments (Neon / Render)
-        config.setMaximumPoolSize(10);
-        config.setMinimumIdle(1);
-        config.setIdleTimeout(300000);
+        // Optimal pool sizing and keepalive for cloud/serverless Postgres (Neon / Railway / Render)
+        config.setMaximumPoolSize(15);
+        config.setMinimumIdle(2);
+        config.setIdleTimeout(180000);
+        // Phải nhỏ hơn idle-suspend timeout (~5 phút) của Neon Serverless Postgres
+        config.setMaxLifetime(240000);
+        // Chủ động kiểm tra/làm mới connection nhàn rỗi trước khi bị proxy/cloud đóng ngầm
+        config.setKeepaliveTime(60000);
+        config.setValidationTimeout(5000);
         // Tăng timeout kết nối lên 30s để hỗ trợ Neon Serverless Postgres thức dậy từ trạng thái ngủ (Cold Start)
         config.setConnectionTimeout(30000);
         // -1: Hikari không làm sập ứng dụng (crash loop) khi Neon DB đang khởi động chậm
         config.setInitializationFailTimeout(-1);
 
-        // Enforce socket timeouts to prevent indefinite thread hangs
+        // Enforce socket timeouts and TCP keepalive to prevent dead/hung connections
+        config.addDataSourceProperty("tcpKeepAlive", "true");
         config.addDataSourceProperty("socketTimeout", "45");
         config.addDataSourceProperty("connectTimeout", "20");
         config.addDataSourceProperty("loginTimeout", "20");

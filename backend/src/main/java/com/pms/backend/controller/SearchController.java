@@ -16,6 +16,7 @@ import com.pms.backend.wrapper.PageWrapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -55,6 +56,7 @@ public class SearchController {
         return userService.getUserByEmail(auth.getName());
     }
 
+    @Transactional(readOnly = true)
     @PostMapping({"/api/issues/search", "/issues/search", "/api/search/issues", "/search/issues"})
     public ApiResponse<PageWrapper<IssueResponse>> searchIssues(
             @RequestBody(required = false) IssueSearchRequest request,

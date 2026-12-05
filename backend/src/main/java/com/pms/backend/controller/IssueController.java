@@ -16,6 +16,7 @@ import com.pms.backend.wrapper.PageWrapper;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -210,6 +211,7 @@ public class IssueController {
         return ApiResponse.success(workflowService.getTransitionsForIssue(issueKey, getCurrentUser()));
     }
 
+    @Transactional
     @PostMapping({"/api/issues/{issueKey}/transitions", "/issues/{issueKey}/transitions"})
     @PreAuthorize("@issueSecurity.canView(#issueKey)")
     public ApiResponse<IssueResponse> executeTransition(
@@ -221,6 +223,7 @@ public class IssueController {
         return ApiResponse.success(IssueResponse.from(updated));
     }
 
+    @Transactional
     @PostMapping({"/api/issues/{issueKey}/approve", "/issues/{issueKey}/approve"})
     @PreAuthorize("@issueSecurity.canApprove(#issueKey)")
     public ApiResponse<IssueResponse> approveIssue(
@@ -233,6 +236,7 @@ public class IssueController {
         return ApiResponse.success(IssueResponse.from(updated));
     }
 
+    @Transactional
     @PostMapping({"/api/issues/{issueKey}/reject", "/issues/{issueKey}/reject"})
     @PreAuthorize("@issueSecurity.canApprove(#issueKey)")
     public ApiResponse<IssueResponse> rejectIssue(
