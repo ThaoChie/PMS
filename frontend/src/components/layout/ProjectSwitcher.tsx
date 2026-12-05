@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Plus } from 'lucide-react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { ChevronDown, Plus, List } from 'lucide-react';
 import type { Project } from '../../types';
 import ProjectBadge from '../../features/projects/components/ProjectBadge';
 
@@ -8,6 +8,7 @@ interface ProjectSwitcherProps {
   selectedProject: Project | null;
   onSelectProject: (project: Project) => void;
   onCreateProject?: () => void;
+  onViewProjectList?: () => void;
 }
 
 export default function ProjectSwitcher({
@@ -15,9 +16,21 @@ export default function ProjectSwitcher({
   selectedProject,
   onSelectProject,
   onCreateProject,
+  onViewProjectList,
 }: ProjectSwitcherProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const recentProjects = useMemo(() => {
+    return [...projects]
+      .sort((a, b) => {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return Number(b.id) - Number(a.id);
+      })
+      .slice(0, 3);
+  }, [projects]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,46 +71,63 @@ export default function ProjectSwitcher({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="py-1">
-            {projects.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-[#F7F7F8] transition-colors ${
-                  String(p.id) === String(selectedProject?.id) ? 'bg-[#F7F7F8]' : ''
-                }`}
-                onClick={() => {
-                  onSelectProject(p);
-                  setIsOpen(false);
-                }}
-              >
-                <ProjectBadge
-                  color={p.color}
-                  icon={p.icon}
-                  projectKey={p.key}
-                  size="xs"
-                />
-                <span className="truncate text-[#1A1A1A] flex-1 min-w-0" title={p.name}>
-                  {p.name}
-                </span>
-                {p.status === 'Closed' && (
-                  <span className="ml-2 text-[10px] text-[#6B6B70] shrink-0">Đã đóng</span>
-                )}
-              </button>
-            ))}
-
-            {onCreateProject && (
-              <div className="border-t border-[#E5E5E7] mt-1 pt-1">
+            <div className="max-h-40 overflow-y-auto">
+              {recentProjects.map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#E53E3E] hover:bg-[#F7F7F8] transition-colors"
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left hover:bg-[#F7F7F8] transition-colors ${
+                    String(p.id) === String(selectedProject?.id) ? 'bg-[#F7F7F8]' : ''
+                  }`}
                   onClick={() => {
-                    onCreateProject();
+                    onSelectProject(p);
                     setIsOpen(false);
                   }}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Tạo dự án mới
+                  <ProjectBadge
+                    color={p.color}
+                    icon={p.icon}
+                    projectKey={p.key}
+                    size="xs"
+                  />
+                  <span className="truncate text-[#1A1A1A] flex-1 min-w-0" title={p.name}>
+                    {p.name}
+                  </span>
+                  {p.status === 'Closed' && (
+                    <span className="ml-2 text-[10px] text-[#6B6B70] shrink-0">Đã đóng</span>
+                  )}
                 </button>
+              ))}
+            </div>
+
+            {(onCreateProject || onViewProjectList) && (
+              <div className="border-t border-[#E5E5E7] mt-1 pt-1">
+                {onCreateProject && (
+                  <button
+                    type="button"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#E53E3E] hover:bg-[#F7F7F8] transition-colors"
+                    onClick={() => {
+                      onCreateProject();
+                      setIsOpen(false);
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tạo dự án mới
+                  </button>
+                )}
+                {onViewProjectList && (
+                  <button
+                    type="button"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#1A1A1A] hover:bg-[#F7F7F8] transition-colors"
+                    onClick={() => {
+                      onViewProjectList();
+                      setIsOpen(false);
+                    }}
+                  >
+                    <List className="w-3.5 h-3.5 text-[#6B6B70]" />
+                    Danh sách dự án
+                  </button>
+                )}
               </div>
             )}
           </div>

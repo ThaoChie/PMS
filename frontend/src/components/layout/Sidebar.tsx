@@ -128,6 +128,10 @@ export default function Sidebar({
               if (onCreateProject) onCreateProject();
               else onNavigate('projects');
             }}
+            onViewProjectList={() => {
+              setMobileSidebarOpen(false);
+              onNavigate('projects');
+            }}
           />
         </div>
       ) : (
