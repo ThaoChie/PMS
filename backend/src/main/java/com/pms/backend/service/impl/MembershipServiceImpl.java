@@ -57,6 +57,7 @@ public class MembershipServiceImpl implements IMembershipService {
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
     }
 
+    @Transactional(readOnly = true)
     public List<MemberResponse> getMembers(Long projectId) {
         if (!projectRepository.existsById(projectId)) {
             throw new ResourceNotFoundException("Không tìm thấy dự án: " + projectId);

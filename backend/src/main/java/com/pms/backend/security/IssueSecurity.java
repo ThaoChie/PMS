@@ -5,10 +5,12 @@ import com.pms.backend.model.Issue;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
 @Component("issueSecurity")
+@Transactional(readOnly = true)
 public class IssueSecurity {
 
     private final IssueRepository issueRepository;
