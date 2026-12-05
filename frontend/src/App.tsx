@@ -368,9 +368,7 @@ export default function App() {
   }
 
   function handleSelectIssue(id: string) {
-    const pid = currentProject?.id || (projects.length > 0 ? projects[0].id : null);
     setSelectedIssueId(id);
-    window.history.pushState({}, '', buildIssueDetailPath(id, pid));
   }
 
   function handleCloseIssue() {
