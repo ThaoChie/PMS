@@ -495,6 +495,9 @@ public class IssueServiceImpl implements IIssueService {
         linkRepository.save(link);
 
         auditService.log("LINK_ISSUE", "ISSUE", source.getId(), source.getProject().getId(), null, "Linked " + source.getIssueKey() + " -> " + target.getIssueKey() + " (" + linkType + ")");
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(source.getProject().getId(), "update", source.getIssueKey(), source.getId());
+        }
     }
 
     @Transactional
@@ -546,6 +549,9 @@ public class IssueServiceImpl implements IIssueService {
 
         issueRepository.save(issue);
         auditService.log("SET_EPIC", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Set epic to: " + epicKey);
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional
@@ -644,6 +650,9 @@ public class IssueServiceImpl implements IIssueService {
 
         IssueAttachment saved = attachmentRepository.save(attachment);
         auditService.log("UPLOAD_ATTACHMENT", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Uploaded attachment: " + saved.getFileName());
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
 
         return AttachmentResponse.from(saved);
     }
@@ -719,6 +728,9 @@ public class IssueServiceImpl implements IIssueService {
         fileStorageService.deleteFile(attachment.getFileUrl());
         attachmentRepository.delete(attachment);
         auditService.log("DELETE_ATTACHMENT", "ISSUE", attachment.getIssue().getId(), attachment.getIssue().getProject().getId(), null, "Deleted attachment: " + attachment.getFileName());
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional(readOnly = true)
@@ -764,6 +776,9 @@ public class IssueServiceImpl implements IIssueService {
 
         auditService.log("CONVERT_TO_SUBTASK", "ISSUE", issue.getId(), issue.getProject().getId(), issueKey,
                 "Converted " + issueKey + " to subtask of " + parentKey);
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Override
@@ -787,6 +802,9 @@ public class IssueServiceImpl implements IIssueService {
 
         auditService.log("CONVERT_TO_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issueKey,
                 "Converted subtask " + issueKey + " to standalone issue (" + newType + ")");
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional

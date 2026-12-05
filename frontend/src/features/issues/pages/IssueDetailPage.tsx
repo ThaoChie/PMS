@@ -171,17 +171,20 @@ export default function IssueDetailPage({
   useEffect(() => {
     const handleIssueChanged = (e: Event) => {
       const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
-      if (detail.issueKey && detail.issueKey !== issueKey) {
+      if (detail.projectId && issue?.projectId && detail.projectId !== issue.projectId) {
         return;
       }
-      if (detail.projectId && issue?.projectId && detail.projectId !== issue.projectId) {
+      if (detail.issueKey && detail.issueKey.toUpperCase() !== issueKey.toUpperCase()) {
+        return;
+      }
+      if (!detail.issueKey && detail.issueId && issue?.id && String(detail.issueId) !== String(issue.id)) {
         return;
       }
       fetchDetail();
     };
     window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
-  }, [fetchDetail, issueKey, issue?.projectId]);
+  }, [fetchDetail, issueKey, issue?.id, issue?.projectId]);
 
   useEffect(() => {
     if (!issue?.projectId || issue.projectId === currentProject?.id) return;

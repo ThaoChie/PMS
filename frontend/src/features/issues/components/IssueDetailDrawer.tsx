@@ -181,17 +181,24 @@ export default function IssueDetailDrawer({
     const handleExternalIssueChange = (e: Event) => {
       if (isSelfUpdatingRef.current) return;
       const detail = (e as CustomEvent<IssueEventDetail>).detail;
-      if (
-        detail?.issueKey &&
-        issue?.key &&
-        detail.issueKey.toUpperCase() === issue.key.toUpperCase()
-      ) {
+      const matchesKey =
+        Boolean(detail?.issueKey && issue?.key) &&
+        detail.issueKey!.toUpperCase() === issue!.key.toUpperCase();
+      const matchesId =
+        Boolean(detail?.issueId && issue?.id) &&
+        String(detail.issueId) === String(issue!.id);
+      const isProjectWideSync =
+        !detail?.issueKey &&
+        !detail?.issueId &&
+        (!detail?.projectId || !issue?.projectId || String(detail.projectId) === String(issue.projectId));
+
+      if (matchesKey || matchesId || isProjectWideSync) {
         fetchDetail();
       }
     };
     window.addEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
-  }, [issue?.key, fetchDetail]);
+  }, [issue?.key, issue?.id, issue?.projectId, fetchDetail]);
 
   useEffect(() => {
     if (issue?.projectId) {
