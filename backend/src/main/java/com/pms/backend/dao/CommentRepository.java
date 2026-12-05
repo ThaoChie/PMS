@@ -14,4 +14,6 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
 
     @Query("SELECT c FROM Comment c LEFT JOIN FETCH c.user LEFT JOIN FETCH c.mentions WHERE c.issue.issueKey = :issueKey ORDER BY c.createdAt ASC")
     List<Comment> findByIssueKeyOrderByCreatedAtAsc(@Param("issueKey") String issueKey);
+
+    long countByIssueId(Long issueId);
 }

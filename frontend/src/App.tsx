@@ -99,7 +99,7 @@ export default function App() {
     return 'dashboard';
   });
 
-  const [role, setRole] = useState<Role>('pm');
+  const [role, setRole] = useState<Role>('member');
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [showCreateIssue, setShowCreateIssue] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
@@ -281,10 +281,12 @@ export default function App() {
   useEffect(() => {
     if (currentProject?.myRole) {
       setRole(currentProject.myRole);
+    } else if (user?.role?.toUpperCase() === 'ADMIN') {
+      setRole('admin');
     } else {
-      setRole('pm');
+      setRole('member');
     }
-  }, [currentProject]);
+  }, [currentProject, user?.role]);
 
   // Guard: Khi chưa đăng nhập -> Nếu URL không phải trang auth, lưu lại URL đích và chuyển hướng về /login
   useEffect(() => {

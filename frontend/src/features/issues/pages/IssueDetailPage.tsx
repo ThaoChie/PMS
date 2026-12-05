@@ -62,6 +62,7 @@ export default function IssueDetailPage({
   const [issue, setIssue] = useState<Issue | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isForbidden, setIsForbidden] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
@@ -89,12 +90,19 @@ export default function IssueDetailPage({
   });
   const [editCustomFields, setEditCustomFields] = useState<Record<string, string>>({});
   const [activityTab, setActivityTab] = useState<'comments' | 'history'>('comments');
+  const [commentCount, setCommentCount] = useState<number | null>(null);
+  const [initialCommentCount, setInitialCommentCount] = useState<number>(0);
 
   const currentUser = useAuthStore((s) => s.user);
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
   const issueProject = issue ? (resolveIssueProject(issue, projects) || currentProject) : currentProject;
   const isProjectClosed = issueProject?.status?.toUpperCase() === 'CLOSED';
-  const isPmOrAdmin = role === 'pm' || role === 'admin';
+  const resolvedRole = (
+    issueProject?.myRole ||
+    (currentUser?.role?.toUpperCase() === 'ADMIN' ? 'admin' : undefined) ||
+    'member'
+  ).toLowerCase();
+  const isPmOrAdmin = resolvedRole === 'pm' || resolvedRole === 'admin';
   const isReporterOrAssignee = Boolean(
     currentUser?.id &&
       (String(issue?.reporter?.id) === String(currentUser.id) ||
@@ -107,9 +115,9 @@ export default function IssueDetailPage({
     canEdit &&
     (isPmOrAdmin ||
       (isSubtask
-        ? Boolean(currentProject?.allowMemberDeleteSubtask)
-        : Boolean(currentProject?.allowMemberDeleteIssue)));
-  const canConvert = canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask));
+        ? Boolean(issueProject?.allowMemberDeleteSubtask)
+        : Boolean(issueProject?.allowMemberDeleteIssue)));
+  const canConvert = canEdit && (isPmOrAdmin || Boolean(issueProject?.allowMemberConvertSubtask));
 
   async function handleDelete() {
     if (!issue || actionLoading) return;
@@ -137,6 +145,7 @@ export default function IssueDetailPage({
     if (!issueKey) return;
     setLoading(true);
     setErrorMessage(null);
+    setIsForbidden(false);
 
     try {
       const res = await issueService.getIssue(issueKey);
@@ -187,19 +196,35 @@ export default function IssueDetailPage({
       };
 
       setIssue(loaded);
+      setInitialCommentCount(
+        raw.commentCount != null
+          ? Number(raw.commentCount)
+          : Array.isArray(raw.comments)
+          ? raw.comments.length
+          : 0
+      );
       setSummaryValue(loaded.summary);
       setDescriptionValue(loaded.description || '');
 
       const transRes = await workflowService.getTransitions(loaded.key);
       setTransitions(transRes?.data || []);
     } catch (err: any) {
-      setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể tải chi tiết công việc');
+      if (err?.response?.status === 403) {
+        setIsForbidden(true);
+        setErrorMessage(
+          err?.response?.data?.message ||
+            'Bạn chưa phải thành viên của dự án này nên không có quyền xem chi tiết hoặc thao tác trên công việc này. Vui lòng liên hệ Quản lý dự án (PM) để được thêm vào dự án.'
+        );
+      } else {
+        setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể tải chi tiết công việc');
+      }
     } finally {
       setLoading(false);
     }
   }, [issueKey]);
 
   useEffect(() => {
+    setCommentCount(null);
     fetchDetail();
   }, [fetchDetail]);
 
@@ -459,8 +484,12 @@ export default function IssueDetailPage({
     return (
       <div className="h-full flex flex-col items-center justify-center p-8 text-center">
         <AlertCircle className="w-10 h-10 text-red-500 mb-2" />
-        <h2 className="text-base font-semibold text-[#1A1A1A] mb-1">Không tìm thấy công việc</h2>
-        <p className="text-xs text-[#6B6B70] mb-4">{errorMessage || `Không tồn tại công việc với mã ${issueKey}`}</p>
+        <h2 className="text-base font-semibold text-[#1A1A1A] mb-1">
+          {isForbidden ? 'Không có quyền truy cập công việc' : 'Không tìm thấy công việc'}
+        </h2>
+        <p className="text-xs text-[#6B6B70] mb-4 max-w-md">
+          {errorMessage || `Không tồn tại công việc với mã ${issueKey}`}
+        </p>
         {onBack && (
           <button
             type="button"
@@ -908,23 +937,29 @@ export default function IssueDetailPage({
                     {canTransition && <ChevronDown className="w-3 h-3 text-[#6B6B70]" />}
                   </button>
 
-                  {showStatusMenu && transitions.length > 0 && (
+                  {showStatusMenu && (
                     <div className="absolute top-8 right-0 bg-white border border-[#E5E5E7] rounded-lg shadow-lg z-30 py-1 min-w-[180px]">
-                      {transitions.map((t: any) => {
-                        const targetStatus = t.toStatusName || t.to || t.toStatus;
-                        const label = targetStatus || t.name;
+                      {transitions.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-[#9B9B9F]">
+                          Không có luồng chuyển tiếp
+                        </div>
+                      ) : (
+                        transitions.map((t: any) => {
+                          const targetStatus = t.toStatusName || t.to || t.toStatus;
+                          const label = targetStatus || t.name;
 
-                        return (
-                          <button
-                            key={t.id || targetStatus}
-                            type="button"
-                            onClick={() => handleStatusTransition(t)}
-                            className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F7F8] text-[#1A1A1A] transition-colors"
-                          >
-                            <span className="font-medium">{label}</span>
-                          </button>
-                        );
-                      })}
+                          return (
+                            <button
+                              key={t.id || targetStatus}
+                              type="button"
+                              onClick={() => handleStatusTransition(t)}
+                              className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F7F8] text-[#1A1A1A] transition-colors"
+                            >
+                              <span className="font-medium">{label}</span>
+                            </button>
+                          );
+                        })
+                      )}
                     </div>
                   )}
                 </div>
@@ -1107,7 +1142,7 @@ export default function IssueDetailPage({
                   }`}
                 >
                   <MessageSquare className="w-4 h-4" />
-                  Bình luận {issue.comments ? `(${issue.comments.length})` : ''}
+                  Bình luận ({commentCount ?? initialCommentCount})
                 </button>
                 <button
                   type="button"
@@ -1127,9 +1162,10 @@ export default function IssueDetailPage({
                 <CommentSection
                   issueKey={issue.key}
                   projectId={issue.projectId}
-                  role={role}
+                  role={resolvedRole as Role}
                   canEdit={canComment}
                   hideHeader
+                  onCountChange={setCommentCount}
                 />
               ) : (
                 <IssueHistoryTimeline issueKey={issue.key} refreshTrigger={issue.version} />

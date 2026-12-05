@@ -287,14 +287,20 @@ export default function SubtaskSection({
 
       {/* Empty State when no subtasks and not adding */}
       {subtasks.length === 0 && !isAdding && !isSubtask && (
-        <button
-          type="button"
-          onClick={() => setIsAdding(true)}
-          className="w-full py-2 px-3 border border-dashed border-[#E5E5E7] rounded-lg text-xs text-[#9B9B9F] hover:text-[#1A1A1A] hover:border-[#C5C5C8] transition-colors flex items-center justify-center gap-1.5 bg-white"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Thêm công việc con đầu tiên</span>
-        </button>
+        canEdit ? (
+          <button
+            type="button"
+            onClick={() => setIsAdding(true)}
+            className="w-full py-2 px-3 border border-dashed border-[#E5E5E7] rounded-lg text-xs text-[#9B9B9F] hover:text-[#1A1A1A] hover:border-[#C5C5C8] transition-colors flex items-center justify-center gap-1.5 bg-white"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Thêm công việc con đầu tiên</span>
+          </button>
+        ) : (
+          <div className="w-full py-2 px-3 border border-dashed border-[#E5E5E7] rounded-lg text-xs text-[#9B9B9F] text-center bg-white">
+            Chưa có công việc con nào
+          </div>
+        )
       )}
 
       <ConfirmModal

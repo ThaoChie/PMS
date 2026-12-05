@@ -625,7 +625,7 @@ async function run() {
     const anonContext = await browser.createBrowserContext();
     const anonPage = await anonContext.newPage();
     await anonPage.goto(`${FRONTEND_URL}/projects/${projA.id}/issues?filterId=${savedFilter.id}`, {
-      waitUntil: 'networkidle0',
+      waitUntil: 'domcontentloaded',
     });
     await waitForCondition(
       () => anonPage.evaluate(() => window.location.pathname === '/login'),

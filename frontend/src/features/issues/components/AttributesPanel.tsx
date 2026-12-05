@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Issue } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
 import { isDueDateOverdue, getLocalTodayKey } from '../../../utils/dateUtils';
+import { parseDuration } from '../../../utils/duration';
 import { isIssueDone } from '../../dashboard/dashboardStats';
 import UserAvatar from '../../../components/common/UserAvatar';
 import PriorityTag from '../../../components/common/PriorityTag';
@@ -247,6 +248,10 @@ export default function AttributesPanel({
               const val = e.target.value.trim();
               if (val && !/^(?:\d+(?:[.,]\d+)?\s*(?:d(?:ays?)?|ngày|h(?:(?:ou)?rs?)?|tiếng|giờ|m(?:in(?:ute)?s?)?|phút)?\s*)+$/i.test(val)) {
                 toast.error('Định dạng ước tính không hợp lệ (ví dụ: 2d 4h, 30m).');
+                return;
+              }
+              if (val && parseDuration(val) <= 0) {
+                toast.error('Thời gian ước tính phải lớn hơn 0.');
                 return;
               }
               if (val !== (issue.estimates || '')) {

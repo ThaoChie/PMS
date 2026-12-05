@@ -23,8 +23,9 @@ export async function injectAuthSession(page, user, token) {
     { token, mappedUser }
   );
 
-  await page.goto(`${FRONTEND_URL}/`, { waitUntil: 'networkidle0' });
-  await page.waitForSelector('aside', { visible: true, timeout: 12000 });
+  await page.goto(`${FRONTEND_URL}/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('aside', { visible: true, timeout: 15000 });
+  await new Promise((r) => setTimeout(r, 1000));
 }
 
 export async function selectProjectFromSidebar(page, projectName) {

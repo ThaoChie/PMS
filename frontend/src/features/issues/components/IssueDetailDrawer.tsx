@@ -21,7 +21,8 @@ import WorklogSection from '../../worklog/components/WorklogSection';
 import TransitionModal from '../../workflow/components/TransitionModal';
 import IssueHistoryTimeline from './IssueHistoryTimeline';
 import { buildIssueDetailPath } from '../../../constants/routes';
-import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
+import { ISSUE_CHANGED_EVENT, notifyIssueChanged, type IssueEventDetail } from '../../../utils/issueEvents';
+import { subscribeToProjectEvents } from '../../../services/projectEventStream';
 import {
   executeInlineIssueUpdate,
   isConcurrentModificationError,
@@ -77,7 +78,12 @@ export default function IssueDetailDrawer({
   const currentUser = useAuthStore((s) => s.user);
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
   const isProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
-  const isPmOrAdmin = role === 'pm' || role === 'admin';
+  const resolvedRole = (
+    currentProject?.myRole ||
+    (currentUser?.role?.toUpperCase() === 'ADMIN' ? 'admin' : undefined) ||
+    'member'
+  ).toLowerCase();
+  const isPmOrAdmin = resolvedRole === 'pm' || resolvedRole === 'admin';
   const isReporterOrAssignee = Boolean(
     currentUser?.id &&
       (String(issue?.reporter?.id) === String(currentUser.id) ||
@@ -227,6 +233,13 @@ export default function IssueDetailDrawer({
     window.addEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
   }, [issue?.key, issue?.id, issue?.projectId, fetchDetail]);
+
+  useEffect(() => {
+    if (!issue?.projectId || issue.projectId === currentProject?.id) return;
+    return subscribeToProjectEvents(issue.projectId, (detail) => {
+      notifyIssueChanged(detail);
+    });
+  }, [issue?.projectId, currentProject?.id]);
 
   useEffect(() => {
     if (issue?.projectId) {

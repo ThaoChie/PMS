@@ -68,6 +68,9 @@ public class IssueServiceImpl implements IIssueService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AuditLogRepository auditLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CommentRepository commentRepository;
+
     public IssueServiceImpl(IssueRepository issueRepository,
                         ProjectRepository projectRepository,
                         UserRepository userRepository,
@@ -174,6 +177,9 @@ public class IssueServiceImpl implements IIssueService {
         issue.setStatus(initialStatus);
 
         // Subtask / Parent check (BR-ISS-05)
+        if (request.getType() == IssueType.SUB_TASK && request.getParentId() == null) {
+            throw new ValidationException("Sub-task phải thuộc về một công việc cha");
+        }
         if (request.getParentId() != null) {
             Issue parent = issueRepository.findById(request.getParentId())
                     .orElseThrow(() -> new ResourceNotFoundException("Parent issue not found"));
@@ -249,6 +255,9 @@ public class IssueServiceImpl implements IIssueService {
         }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(project.getId(), "create", saved.getIssueKey(), saved.getId());
+            if (saved.getParent() != null) {
+                projectEventService.publishIssueEvent(project.getId(), "update", saved.getParent().getIssueKey(), saved.getParent().getId());
+            }
         }
         return res;
     }
@@ -299,6 +308,9 @@ public class IssueServiceImpl implements IIssueService {
 
         if (customFieldService != null) {
             res.setCustomFields(customFieldService.getIssueCustomFields(issue.getId(), issue.getProject().getId()));
+        }
+        if (commentRepository != null) {
+            res.setCommentCount((int) commentRepository.countByIssueId(issue.getId()));
         }
 
         return res;
@@ -502,6 +514,9 @@ public class IssueServiceImpl implements IIssueService {
         }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(saved.getProject().getId(), "update", saved.getIssueKey(), saved.getId());
+            if (saved.getParent() != null) {
+                projectEventService.publishIssueEvent(saved.getProject().getId(), "update", saved.getParent().getIssueKey(), saved.getParent().getId());
+            }
         }
         return res;
     }
@@ -526,6 +541,9 @@ public class IssueServiceImpl implements IIssueService {
         auditService.log("DELETE_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(), "Soft deleted issue and " + subtasks.size() + " subtasks");
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "delete", issue.getIssueKey(), issue.getId());
+            if (issue.getParent() != null) {
+                projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getParent().getIssueKey(), issue.getParent().getId());
+            }
         }
     }
 
@@ -584,7 +602,8 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         String normRel = relation != null ? relation.trim().toLowerCase(Locale.ROOT) : "relates to";
-        boolean reverseBlockedBy = normRel.equals("is blocked by") || normRel.equals("is_blocked_by");
+        boolean reverseBlockedBy = normRel.equals("is blocked by") || normRel.equals("is_blocked_by")
+                || normRel.equals("blocked by") || normRel.equals("blocked_by");
 
         LinkType linkType;
         if (reverseBlockedBy) {
@@ -633,6 +652,9 @@ public class IssueServiceImpl implements IIssueService {
         auditService.log("LINK_ISSUE", "ISSUE", source.getId(), source.getProject().getId(), null, "Linked " + source.getIssueKey() + " -> " + target.getIssueKey() + " (" + linkType + ")");
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(source.getProject().getId(), "update", source.getIssueKey(), source.getId());
+            if (!source.getId().equals(target.getId())) {
+                projectEventService.publishIssueEvent(target.getProject().getId(), "update", target.getIssueKey(), target.getId());
+            }
         }
     }
 
@@ -973,6 +995,7 @@ public class IssueServiceImpl implements IIssueService {
                 "Converted " + issueKey + " to subtask of " + parentKey);
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+            projectEventService.publishIssueEvent(parent.getProject().getId(), "update", parent.getIssueKey(), parent.getId());
         }
     }
 
@@ -991,6 +1014,7 @@ public class IssueServiceImpl implements IIssueService {
             newType = IssueType.TASK;
         }
 
+        Issue oldParent = issue.getParent();
         issue.setParent(null);
         issue.setType(newType);
         issueRepository.save(issue);
@@ -999,6 +1023,9 @@ public class IssueServiceImpl implements IIssueService {
                 "Converted subtask " + issueKey + " to standalone issue (" + newType + ")");
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+            if (oldParent != null) {
+                projectEventService.publishIssueEvent(oldParent.getProject().getId(), "update", oldParent.getIssueKey(), oldParent.getId());
+            }
         }
     }
 

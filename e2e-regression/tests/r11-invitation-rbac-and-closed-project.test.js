@@ -137,7 +137,7 @@ export async function runR11(browser) {
     }
 
     // 5b. Trung tâm thông báo (/notifications) không hiển thị hộp lời mời chờ cho dự án đã đóng
-    await page.goto(`${FRONTEND_URL}/notifications`, { waitUntil: 'networkidle0' });
+    await page.goto(`${FRONTEND_URL}/notifications`, { waitUntil: 'domcontentloaded' });
     await new Promise((r) => setTimeout(r, 800));
 
     const notifCenterCheck = await page.evaluate((projName) => {
@@ -159,7 +159,7 @@ export async function runR11(browser) {
 
     // 5c. Truy cập deep-link từ email/thông báo cũ: ?tab=invite&invitation={id}
     await page.goto(`${FRONTEND_URL}/notifications?tab=invite&invitation=${invitationId}`, {
-      waitUntil: 'networkidle0',
+      waitUntil: 'domcontentloaded',
     });
 
     const deepLinkBanner = await waitForCondition(

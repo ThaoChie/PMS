@@ -25,6 +25,8 @@ interface CommentSectionProps {
   canEdit?: boolean;
   /** Ẩn tiêu đề phụ khi đã có tab bar phía trên */
   hideHeader?: boolean;
+  /** Cập nhật số lượng bình luận cho tab cha */
+  onCountChange?: (count: number) => void;
   /** Gọi lại sau khi thêm/sửa/xóa bình luận */
   onChanged?: () => void;
 }
@@ -49,6 +51,7 @@ export default function CommentSection({
   role,
   canEdit = true,
   hideHeader = false,
+  onCountChange,
   onChanged,
 }: CommentSectionProps) {
   const currentUser = useAuthStore((s) => s.user);
@@ -70,13 +73,15 @@ export default function CommentSection({
       const res = await commentService.getComments(issueKey);
       const raw: any = res?.data;
       const list: any[] = Array.isArray(raw) ? raw : raw?.content || [];
-      setComments(list.map(mapComment));
+      const mapped = list.map(mapComment);
+      setComments(mapped);
+      onCountChange?.(mapped.length);
     } catch {
       setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [issueKey]);
+  }, [issueKey, onCountChange]);
 
   useEffect(() => {
     fetchComments();

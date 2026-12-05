@@ -43,6 +43,7 @@ public class IssueResponse {
     private Long parentId;
     private List<SubtaskResponse> subtasks = new ArrayList<>();
     private List<LinkedIssueResponse> linkedIssues = new ArrayList<>();
+    private Integer commentCount;
     private List<AttachmentResponse> attachments = new ArrayList<>();
     private List<TransitionOptionResponse> availableTransitions = new ArrayList<>();
     private List<CustomFieldValueDto> customFields = new ArrayList<>();
@@ -232,4 +233,7 @@ public class IssueResponse {
 
     public List<CustomFieldValueDto> getCustomFields() { return customFields; }
     public void setCustomFields(List<CustomFieldValueDto> customFields) { this.customFields = customFields; }
+
+    public Integer getCommentCount() { return commentCount; }
+    public void setCommentCount(Integer commentCount) { this.commentCount = commentCount; }
 }
