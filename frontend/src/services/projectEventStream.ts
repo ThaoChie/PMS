@@ -1,4 +1,4 @@
-import { API_BASE_URL, getAuthToken } from '../api/axiosClient';
+import { API_BASE_URL, getAuthToken, refreshAccessToken } from '../api/axiosClient';
 import type { IssueEventDetail } from '../utils/issueEvents';
 
 /**
@@ -35,7 +35,6 @@ export function subscribeToProjectEvents(
     if (closed) return;
     const token = getAuthToken();
     if (!token) {
-      scheduleReconnect();
       return;
     }
 
@@ -54,6 +53,17 @@ export function subscribeToProjectEvents(
 
       if (!response.ok || !response.body) {
         isSseConnected = false;
+        if (response.status === 401) {
+          const refreshed = await refreshAccessToken();
+          if (refreshed && !closed) {
+            backoffMs = 2000;
+            void connect();
+          } else {
+            closed = true;
+            clearInterval(fallbackInterval);
+          }
+          return;
+        }
         if (response.status === 403 || response.status === 404) {
           return;
         }

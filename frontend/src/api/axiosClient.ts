@@ -90,6 +90,40 @@ export function toRejectPayload(error: AxiosError): unknown {
   return error;
 }
 
+export async function refreshAccessToken(): Promise<string | null> {
+  if (isRefreshing) {
+    return new Promise((resolve, reject) => {
+      failedQueue.push({
+        resolve: (token: string) => resolve(token),
+        reject: (err: unknown) => reject(err),
+      });
+    }).catch(() => null) as Promise<string | null>;
+  }
+
+  isRefreshing = true;
+  try {
+    const response = await axios.post<{ data: { accessToken: string } }>(
+      `${API_BASE_URL}/auth/refresh`,
+      {},
+      { withCredentials: true, timeout: 20000 },
+    );
+    const newAccessToken = response.data?.data?.accessToken;
+    if (newAccessToken) {
+      setAuthToken(newAccessToken);
+      processQueue(null, newAccessToken);
+      return newAccessToken;
+    }
+    throw new Error('No access token returned from refresh endpoint');
+  } catch (refreshError) {
+    processQueue(refreshError, null);
+    setAuthToken(null);
+    window.dispatchEvent(new CustomEvent('epms:auth-unauthorized'));
+    return null;
+  } finally {
+    isRefreshing = false;
+  }
+}
+
 // Response interceptor: handle 401 refresh once -> logout
 axiosClient.interceptors.response.use(
   (response) => response.data,
