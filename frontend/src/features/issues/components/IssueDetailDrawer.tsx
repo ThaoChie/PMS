@@ -616,7 +616,7 @@ export default function IssueDetailDrawer({
                 className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors ${
                   isEditing ? 'bg-[#1A1A1A] text-white' : 'text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
                 }`}
-                title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Mở biểu mẫu chỉnh sửa đầy đủ'}
+                title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Chỉnh sửa đầy đủ công việc'}
               >
                 <Pencil className="w-4 h-4" />
               </button>

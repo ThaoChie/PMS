@@ -265,7 +265,7 @@ async function run() {
       targetKey: iss1.issueKey, relation: 'IS_BLOCKED_BY',
     });
     const iss2Data = (await apiReq('GET', `/api/issues/${iss2.issueKey}`, pmAuth.accessToken)).data.data;
-    const hasBlockedBy = JSON.stringify(iss2Data.links || []).includes('IS_BLOCKED_BY');
+    const hasBlockedBy = JSON.stringify(iss2Data.linkedIssues || iss2Data.links || []).toLowerCase().includes('is blocked by');
     record('BUG-110', l1.ok && !lDup.ok && lBlk.ok && hasBlockedBy ? 'PASS' : 'FAIL', `l1=${l1.status}, lDup=${lDup.status}, lBlk=${lBlk.status}, hasBlockedBy=${hasBlockedBy}`);
   } catch (e) { record('BUG-110', 'FAIL', e.message); }
 

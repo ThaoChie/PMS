@@ -518,7 +518,7 @@ export default function IssueDetailPage({
                     ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
                     : 'border-[#E5E5E7] text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
                 }`}
-                title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Mở biểu mẫu chỉnh sửa đầy đủ'}
+                title={isEditing ? 'Hủy chỉnh sửa đầy đủ' : 'Chỉnh sửa đầy đủ công việc'}
               >
                 <Pencil className="w-4 h-4" />
               </button>
