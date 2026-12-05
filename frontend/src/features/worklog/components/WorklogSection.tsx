@@ -10,6 +10,7 @@ import LoadingSkeleton from '../../../components/common/LoadingSkeleton';
 import ErrorState from '../../../components/common/ErrorState';
 import LogWorkModal from './LogWorkModal';
 import WorklogList from './WorklogList';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 
 interface WorklogSectionProps {
   /** Mã công việc, ví dụ "EPMS-12" */
@@ -77,6 +78,16 @@ export default function WorklogSection({
   useEffect(() => {
     fetchWorklogs();
   }, [fetchWorklogs]);
+
+  useEffect(() => {
+    const handleIssueChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.issueKey && detail.issueKey !== issueKey) return;
+      fetchWorklogs();
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+  }, [fetchWorklogs, issueKey]);
 
   const estimateMinutes = useMemo(() => parseDuration(estimates), [estimates]);
   const spentMinutes = useMemo(

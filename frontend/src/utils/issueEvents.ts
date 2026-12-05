@@ -1,10 +1,12 @@
 export const ISSUE_CHANGED_EVENT = 'epms:issues-changed';
+export const PROJECT_CHANGED_EVENT = 'epms:project-changed';
 
 export interface IssueEventDetail {
   projectId?: string;
+  entity?: string;
   issueKey?: string;
   issueId?: string;
-  action?: 'create' | 'update' | 'delete' | 'assign' | 'status_change';
+  action?: string;
   issue?: any;
 }
 
@@ -16,5 +18,11 @@ export interface IssueEventDetail {
 export function notifyIssueChanged(detail?: IssueEventDetail) {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ISSUE_CHANGED_EVENT, { detail: detail || {} }));
+  }
+}
+
+export function notifyProjectChanged(detail?: IssueEventDetail) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PROJECT_CHANGED_EVENT, { detail: detail || {} }));
   }
 }

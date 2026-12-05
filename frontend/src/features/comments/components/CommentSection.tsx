@@ -12,6 +12,7 @@ import ErrorState from '../../../components/common/ErrorState';
 import ConfirmModal from '../../../components/common/ConfirmModal';
 import CommentEditor from './CommentEditor';
 import CommentList from './CommentList';
+import { ISSUE_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 
 interface CommentSectionProps {
   /** Mã công việc, ví dụ "EPMS-12" */
@@ -77,6 +78,17 @@ export default function CommentSection({
   useEffect(() => {
     fetchComments();
   }, [fetchComments]);
+
+  useEffect(() => {
+    const handleIssueChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.issueKey && detail.issueKey !== issueKey) return;
+      if (detail.projectId && projectId && detail.projectId !== projectId) return;
+      fetchComments();
+    };
+    window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+    return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
+  }, [fetchComments, issueKey, projectId]);
 
   useEffect(() => {
     if (!projectId) {

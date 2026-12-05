@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { PROJECT_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 import {
   Plus,
   Pencil,
@@ -93,6 +94,16 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
   useEffect(() => {
     loadFields();
   }, [loadFields]);
+
+  useEffect(() => {
+    const handleProjectChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.projectId && currentProject?.id && detail.projectId !== currentProject.id) return;
+      loadFields();
+    };
+    window.addEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
+    return () => window.removeEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
+  }, [loadFields, currentProject?.id]);
 
   function showSuccess(msg: string) {
     setSuccessMsg(msg);

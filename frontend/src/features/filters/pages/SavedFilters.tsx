@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
+import { PROJECT_CHANGED_EVENT } from '../../../utils/issueEvents';
 import {
   Mail,
   Users,
@@ -102,6 +103,14 @@ export default function SavedFilters() {
 
   useEffect(() => {
     fetchFilters();
+  }, [fetchFilters]);
+
+  useEffect(() => {
+    const handleProjectChanged = () => {
+      fetchFilters();
+    };
+    window.addEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
+    return () => window.removeEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
   }, [fetchFilters]);
 
   useEffect(() => {

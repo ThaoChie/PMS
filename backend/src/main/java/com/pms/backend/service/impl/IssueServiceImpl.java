@@ -513,6 +513,11 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         linkRepository.delete(link);
+        auditService.log("UNLINK_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(),
+                "Unlinked link #" + linkId + " on " + issue.getIssueKey());
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+        }
     }
 
     @Transactional

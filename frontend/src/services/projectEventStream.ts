@@ -75,7 +75,10 @@ export function subscribeToProjectEvents(
       let dataLines: string[] = [];
 
       const flushEvent = () => {
-        if (dataLines.length > 0 && currentEvent === 'issue-changed') {
+        if (
+          dataLines.length > 0 &&
+          (currentEvent === 'issue-changed' || currentEvent === 'project-changed')
+        ) {
           const rawData = dataLines.join('\n').trim();
           if (rawData) {
             try {

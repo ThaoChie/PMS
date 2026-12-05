@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { PROJECT_CHANGED_EVENT } from '../../../utils/issueEvents';
 import { useApprovalStore } from '../store/approvalStore';
 import { ApprovalStatusBadge, ApprovalApplyBadge } from '../components/ApprovalBadge';
 import { ApprovalDetailDrawer } from '../components/ApprovalDetailDrawer';
@@ -51,6 +52,14 @@ export default function ApprovalsPage() {
 
   useEffect(() => {
     loadData();
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    const handleProjectChanged = () => {
+      loadData();
+    };
+    window.addEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
+    return () => window.removeEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
   }, [activeProjectId]);
 
   const rawList = activeTab === 'pending' ? pendingForMe : projectRequests;

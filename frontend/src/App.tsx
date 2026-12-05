@@ -30,7 +30,7 @@ import { ApprovalsPage } from './features/approvals';
 import ToastContainer from './components/common/ToastContainer';
 import { useAuthStore } from './store/authStore';
 import { useProjectStore } from './store/projectStore';
-import { notifyIssueChanged } from './utils/issueEvents';
+import { notifyIssueChanged, notifyProjectChanged } from './utils/issueEvents';
 import { subscribeToProjectEvents } from './services/projectEventStream';
 import { buildIssueDetailPath } from './constants/routes';
 
@@ -43,9 +43,20 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated || !user?.id || !currentProject?.id) return;
     return subscribeToProjectEvents(currentProject.id, (detail) => {
-      notifyIssueChanged(detail);
+      notifyProjectChanged(detail);
+      if (
+        !detail.entity ||
+        detail.entity === 'ISSUE' ||
+        detail.action === 'UPDATE_WORKFLOW' ||
+        detail.action?.includes('CUSTOM_FIELD')
+      ) {
+        notifyIssueChanged(detail);
+      }
+      if (!detail.entity || detail.entity === 'PROJECT' || detail.entity === 'PROJECT_MEMBER') {
+        void fetchProjects();
+      }
     });
-  }, [isAuthenticated, user?.id, currentProject?.id]);
+  }, [isAuthenticated, user?.id, currentProject?.id, fetchProjects]);
 
   const [authView, setAuthView] = useState<AuthView>(() => {
     if (typeof window !== 'undefined') {

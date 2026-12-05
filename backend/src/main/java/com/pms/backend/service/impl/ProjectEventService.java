@@ -48,9 +48,17 @@ public class ProjectEventService {
     }
 
     public void publishIssueEvent(Long projectId, String action, String issueKey, Long issueId) {
+        publishEvent(projectId, "issue-changed", "ISSUE", action, issueKey, issueId);
+    }
+
+    public void publishProjectEvent(Long projectId, String entity, String action, String issueKey, Long issueId) {
+        publishEvent(projectId, "project-changed", entity, action, issueKey, issueId);
+    }
+
+    private void publishEvent(Long projectId, String eventName, String entity, String action, String issueKey, Long issueId) {
         if (projectId == null) return;
 
-        Runnable broadcast = () -> doBroadcast(projectId, action, issueKey, issueId);
+        Runnable broadcast = () -> doBroadcast(projectId, eventName, entity, action, issueKey, issueId);
 
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -64,12 +72,13 @@ public class ProjectEventService {
         }
     }
 
-    private void doBroadcast(Long projectId, String action, String issueKey, Long issueId) {
+    private void doBroadcast(Long projectId, String eventName, String entity, String action, String issueKey, Long issueId) {
         List<SseEmitter> list = emittersByProject.get(projectId);
         if (list == null || list.isEmpty()) return;
 
         Map<String, Object> payload = Map.of(
                 "projectId", String.valueOf(projectId),
+                "entity", entity != null ? entity : "PROJECT",
                 "action", action != null ? action : "update",
                 "issueKey", issueKey != null ? issueKey : "",
                 "issueId", issueId != null ? String.valueOf(issueId) : ""
@@ -78,7 +87,7 @@ public class ProjectEventService {
         for (SseEmitter emitter : list) {
             try {
                 emitter.send(SseEmitter.event()
-                        .name("issue-changed")
+                        .name(eventName)
                         .data(payload));
             } catch (Exception ex) {
                 removeEmitter(projectId, emitter);

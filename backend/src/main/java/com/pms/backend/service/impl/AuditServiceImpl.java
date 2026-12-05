@@ -6,6 +6,7 @@ import com.pms.backend.dao.AuditLogRepository;
 import com.pms.backend.model.AuditLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,9 @@ public class AuditServiceImpl implements IAuditService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditServiceImpl.class);
     private final AuditLogRepository auditLogRepository;
+
+    @Autowired(required = false)
+    private ProjectEventService projectEventService;
 
     public AuditServiceImpl(AuditLogRepository auditLogRepository) {
         this.auditLogRepository = auditLogRepository;
@@ -39,6 +43,10 @@ public class AuditServiceImpl implements IAuditService {
             }
 
             auditLogRepository.save(auditLog);
+
+            if (projectEventService != null && projectId != null) {
+                projectEventService.publishProjectEvent(projectId, entityType, action, null, entityId);
+            }
         } catch (Exception ex) {
             log.error("Failed to write audit log for action: {}", action, ex);
         }

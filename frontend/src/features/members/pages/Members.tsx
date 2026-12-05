@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { PROJECT_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
 import { Plus, AlertTriangle, AlertCircle, ShieldAlert, Check, Loader2, Save } from 'lucide-react';
 import type { Role, User, ProjectPermissions } from '../../../types';
 import MemberTable from '../components/MemberTable';
@@ -156,6 +157,16 @@ export default function Members({ role }: MembersProps) {
 
   useEffect(() => {
     loadData();
+  }, [currentProject?.id]);
+
+  useEffect(() => {
+    const handleProjectChanged = (e: Event) => {
+      const detail = (e as CustomEvent<IssueEventDetail>).detail || {};
+      if (detail.projectId && currentProject?.id && detail.projectId !== currentProject.id) return;
+      loadData();
+    };
+    window.addEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
+    return () => window.removeEventListener(PROJECT_CHANGED_EVENT, handleProjectChanged);
   }, [currentProject?.id]);
 
   async function handleInvite(email: string, inviteRole: Role): Promise<boolean> {
