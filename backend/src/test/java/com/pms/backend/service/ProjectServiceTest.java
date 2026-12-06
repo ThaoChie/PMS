@@ -219,4 +219,65 @@ public class ProjectServiceTest {
         assertEquals(InvitationStatus.CANCELLED, pending2.getStatus());
         verify(invitationRepository, times(1)).saveAll(List.of(pending1, pending2));
     }
+
+    @Test
+    void testGetProjectsGetByIdUpdateAndPermissions() {
+        User creator = new User();
+        creator.setId(10L);
+        creator.setEmail("pm@test.com");
+
+        Project p = new Project();
+        p.setId(50L);
+        p.setName("Alpha");
+        p.setProjectKey("ALP");
+        p.setCreatedBy(creator);
+        p.setStatus(ProjectStatus.ACTIVE);
+
+        ProjectResponse pr = ProjectResponse.from(p);
+        com.pms.backend.wrapper.PageWrapper<ProjectResponse> page = com.pms.backend.wrapper.PageWrapper.of(List.of(pr), 0, 10, 1);
+        when(projectListHibernateDao.findProjects(10L, "alp", "name,asc", 0, 10)).thenReturn(page);
+        when(projectMemberRepository.findByUserId(10L)).thenReturn(List.of());
+        when(projectRepository.findAllById(List.of(50L))).thenReturn(List.of(p));
+        when(projectMemberRepository.countMembersByProjectIds(List.of(50L))).thenReturn(List.<Object[]>of(new Object[]{50L, 1L}));
+        when(projectMemberRepository.findMembersByProjectIds(List.of(50L))).thenReturn(List.of());
+        when(issueRepository.countOpenIssuesByProjectIds(List.of(50L))).thenReturn(List.<Object[]>of(new Object[]{50L, 3L}));
+
+        var listRes = projectService.getProjects(10L, "alp", "name,asc", 0, 10);
+        assertEquals(1, listRes.getContent().size());
+        assertEquals("PM", listRes.getContent().get(0).getMyRole());
+        assertEquals(3, listRes.getContent().get(0).getOpenIssuesCount());
+
+        com.pms.backend.security.AuthUserPrincipal principal = new com.pms.backend.security.AuthUserPrincipal(
+                10L, "pm@test.com", "pw", true, List.of());
+        when(projectSecurity.getCurrentUser()).thenReturn(principal);
+        when(projectRepository.findById(50L)).thenReturn(java.util.Optional.of(p));
+        when(projectMemberRepository.countByProjectId(50L)).thenReturn(1L);
+        when(projectMemberRepository.findByProjectId(50L)).thenReturn(List.of());
+        when(issueRepository.countByProjectIdAndDeletedAtIsNull(50L)).thenReturn(2L);
+
+        ProjectResponse byId = projectService.getProjectById(50L);
+        assertEquals("PM", byId.getMyRole());
+        assertEquals(2, byId.getOpenIssuesCount());
+
+        com.pms.backend.dto.UpdateProjectRequest updateReq = new com.pms.backend.dto.UpdateProjectRequest();
+        updateReq.setName("  Alpha Updated ");
+        updateReq.setDescription(" Desc ");
+        updateReq.setColor(" #fff ");
+        updateReq.setIcon(" star ");
+        when(projectRepository.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));
+        ProjectResponse updated = projectService.updateProject(50L, updateReq);
+        assertEquals("Alpha Updated", updated.getName());
+
+        updateReq.setName("   ");
+        assertThrows(com.pms.backend.exception.ValidationException.class,
+                () -> projectService.updateProject(50L, updateReq));
+
+        com.pms.backend.dto.ProjectPermissionsRequest permReq = new com.pms.backend.dto.ProjectPermissionsRequest();
+        permReq.setAllowMemberDeleteIssue(true);
+        permReq.setAllowMemberDeleteSubtask(true);
+        permReq.setAllowMemberConvertSubtask(true);
+        permReq.setAllowMemberManageCustomFields(true);
+        ProjectResponse permRes = projectService.updateProjectPermissions(50L, permReq);
+        assertEquals(Boolean.TRUE, permRes.getAllowMemberDeleteIssue());
+    }
 }

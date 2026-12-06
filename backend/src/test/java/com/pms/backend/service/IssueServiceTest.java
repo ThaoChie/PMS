@@ -513,4 +513,267 @@ public class IssueServiceTest {
         verify(attachmentRepository, never()).delete(any());
         verify(fileStorageService, never()).deleteFile(any());
     }
+
+    @Test
+    public void testGetIssueDetail_Update_Delete_Assign_Link_And_History() {
+        WorkflowStatus todo = new WorkflowStatus();
+        todo.setId(1L);
+        todo.setName("To Do");
+        todo.setCategory(com.pms.backend.enu.StatusCategory.TODO);
+
+        Issue issue = new Issue();
+        issue.setId(500L);
+        issue.setIssueKey("PROJ1-500");
+        issue.setSummary("Initial");
+        issue.setType(IssueType.TASK);
+        issue.setPriority(Priority.MEDIUM);
+        issue.setProject(project);
+        issue.setStatus(todo);
+        issue.setReporter(user);
+        issue.setVersion(1);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("PROJ1-500")).thenReturn(Optional.of(issue));
+        when(linkRepository.findAllLinksForIssue(500L)).thenReturn(java.util.Collections.emptyList());
+        when(workflowService.getTransitionsForIssue("PROJ1-500", user)).thenReturn(java.util.Collections.emptyList());
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // 1. getIssueDetail
+        var detail = issueService.getIssueDetail("PROJ1-500", user);
+        assertEquals("PROJ1-500", detail.getIssueKey());
+
+        // 2. updateIssue - version mismatch
+        UpdateIssueRequest badVer = new UpdateIssueRequest();
+        badVer.setVersion(99);
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> issueService.updateIssue("PROJ1-500", badVer, user));
+
+        // 2b. updateIssue - valid fields, estimates, assignee, dueDate, labels
+        User dev = new User();
+        dev.setId(200L);
+        dev.setFullName("Dev");
+        dev.setEmail("dev@test.com");
+        when(userRepository.findById(200L)).thenReturn(Optional.of(dev));
+        when(memberRepository.existsByProjectIdAndUserId(1L, 200L)).thenReturn(true);
+
+        UpdateIssueRequest upReq = new UpdateIssueRequest();
+        upReq.setVersion(1);
+        upReq.setSummary("Updated Summary");
+        upReq.setDescription("<p>Updated desc</p>");
+        upReq.setType(IssueType.BUG);
+        upReq.setPriority(Priority.HIGH);
+        upReq.setEstimates("2h 30m");
+        upReq.setDueDate(java.time.LocalDate.now().plusDays(3));
+        upReq.setEnvironment("Staging");
+        upReq.setResolution("Fixed");
+        upReq.setAssigneeId(200L);
+
+        var updated = issueService.updateIssue("PROJ1-500", upReq, user);
+        assertEquals("Updated Summary", updated.getSummary());
+        assertEquals(150, issue.getOriginalEstimateMin());
+
+        // 3. assignIssue
+        issueService.assignIssue("PROJ1-500", 200L, user);
+        issueService.assignIssue("PROJ1-500", null, user);
+        assertNull(issue.getAssignee());
+
+        // 4. linkIssue
+        assertThrows(ValidationException.class,
+                () -> issueService.linkIssue("PROJ1-500", "PROJ1-500", "RELATES_TO", user));
+
+        Issue target = new Issue();
+        target.setId(501L);
+        target.setIssueKey("PROJ1-501");
+        target.setProject(project);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("PROJ1-501")).thenReturn(Optional.of(target));
+        when(projectSecurity.isMember(1L)).thenReturn(true);
+
+        issueService.linkIssue("PROJ1-500", "PROJ1-501", "blocks", user);
+        issueService.linkIssue("PROJ1-500", "PROJ1-501", "is blocked by", user);
+        verify(linkRepository, times(2)).save(any(IssueLink.class));
+
+        // 5. getIssueHistory
+        when(historyRepository.findByIssueIdOrderByChangedAtAsc(500L)).thenReturn(java.util.Collections.emptyList());
+        assertTrue(issueService.getIssueHistory("PROJ1-500").isEmpty());
+
+        // 6. deleteIssue cascades to subtasks
+        Issue sub = new Issue();
+        sub.setId(502L);
+        sub.setIssueKey("PROJ1-502");
+        when(issueRepository.findByParentIdAndDeletedAtIsNull(500L)).thenReturn(java.util.List.of(sub));
+        issueService.deleteIssue("PROJ1-500", user);
+        assertNotNull(issue.getDeletedAt());
+        assertNotNull(sub.getDeletedAt());
+    }
+
+    @Test
+    public void testHistoryWithAuditLogs_UpdateLabelsAndClearFields_AndShare() {
+        WorkflowStatus todo = new WorkflowStatus();
+        todo.setId(1L);
+        todo.setName("To Do");
+        todo.setCategory(com.pms.backend.enu.StatusCategory.TODO);
+
+        Issue issue = new Issue();
+        issue.setId(600L);
+        issue.setIssueKey("PROJ1-600");
+        issue.setSummary("Old");
+        issue.setType(IssueType.TASK);
+        issue.setPriority(Priority.LOW);
+        issue.setProject(project);
+        issue.setStatus(todo);
+        issue.setReporter(user);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("PROJ1-600")).thenReturn(Optional.of(issue));
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // updateIssue with labels, clearDueDate, clearAssignee, originalEstimateMin/remainingEstimateMin
+        com.pms.backend.model.Label existingLabel = new com.pms.backend.model.Label(project, "backend");
+        when(labelRepository.findByProjectIdAndName(1L, "backend")).thenReturn(Optional.of(existingLabel));
+        when(labelRepository.findByProjectIdAndName(1L, "urgent")).thenReturn(Optional.empty());
+        when(labelRepository.save(any(com.pms.backend.model.Label.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateIssueRequest req = new UpdateIssueRequest();
+        req.setClearDueDate(true);
+        req.setClearAssignee(true);
+        req.setOriginalEstimateMin(120);
+        req.setRemainingEstimateMin(60);
+        req.setLabels(java.util.List.of("backend", "urgent"));
+        issueService.updateIssue("PROJ1-600", req, user);
+        assertEquals(2, issue.getLabels().size());
+
+        // Invalid estimate checks
+        UpdateIssueRequest badEst = new UpdateIssueRequest();
+        badEst.setOriginalEstimateMin(-1);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("PROJ1-600", badEst, user));
+
+        // setEpic(null) clears epic
+        issueService.setEpic("PROJ1-600", null, user);
+        assertNull(issue.getEpic());
+
+        // getIssueHistory with AuditLogRepository
+        com.pms.backend.dao.AuditLogRepository auditRepo = mock(com.pms.backend.dao.AuditLogRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "auditLogRepository", auditRepo);
+        when(historyRepository.findByIssueIdOrderByChangedAtAsc(600L)).thenReturn(java.util.Collections.emptyList());
+
+        java.util.List<com.pms.backend.model.AuditLog> logs = new java.util.ArrayList<>();
+        for (String act : java.util.List.of("CREATE_ISSUE", "UPDATE_ISSUE", "ASSIGN_ISSUE",
+                "UPLOAD_ATTACHMENT", "DELETE_ATTACHMENT", "LINK_ISSUE", "UNLINK_ISSUE",
+                "SET_EPIC", "LOG_WORK", "ADD_COMMENT", "UPDATE_COMMENT", "DELETE_COMMENT",
+                "CONVERT_TO_SUBTASK", "CONVERT_TO_ISSUE", "SHARE_ISSUE", "CHANGE_STATUS", "OTHER")) {
+            com.pms.backend.model.AuditLog al = new com.pms.backend.model.AuditLog();
+            al.setId((long) (logs.size() + 1));
+            al.setAction(act);
+            al.setAfterState("detail");
+            al.setUserEmail("actor@test.com");
+            al.setCreatedAt(java.time.LocalDateTime.now());
+            logs.add(al);
+        }
+        when(auditRepo.findByEntityTypeAndEntityIdOrderByCreatedAtAsc("ISSUE", 600L)).thenReturn(logs);
+        when(userRepository.findByEmailIgnoreCase("actor@test.com")).thenReturn(Optional.of(user));
+        var hist = issueService.getIssueHistory("PROJ1-600");
+        assertEquals(16, hist.size()); // CHANGE_STATUS skipped
+
+        // shareIssue with recipients
+        User colleague = new User();
+        colleague.setId(77L);
+        colleague.setEmail("col@test.com");
+        colleague.setFullName("Colleague");
+        when(userRepository.findByEmailIgnoreCase("col@test.com")).thenReturn(Optional.of(colleague));
+        when(memberRepository.existsByProjectIdAndUserId(1L, 77L)).thenReturn(true);
+
+        ShareIssueRequest shareReq = new ShareIssueRequest();
+        shareReq.setRecipients(java.util.List.of("col@test.com", "outsider@test.com"));
+        shareReq.setNote("Please check");
+        var shareRes = issueService.shareIssue("PROJ1-600", shareReq, user);
+        assertEquals(1, shareRes.getWarnings().size());
+
+        // removeLink & deleteAttachment happy paths
+        Issue other = new Issue();
+        other.setId(601L);
+        other.setIssueKey("PROJ1-601");
+        other.setProject(project);
+        IssueLink link = new IssueLink(issue, other, com.pms.backend.enu.LinkType.RELATES_TO);
+        link.setId(88L);
+        when(linkRepository.findById(88L)).thenReturn(Optional.of(link));
+        issueService.removeLink("PROJ1-600", 88L, user);
+        verify(linkRepository).delete(link);
+
+        IssueAttachment att = new IssueAttachment();
+        att.setId(99L);
+        att.setIssue(issue);
+        att.setFileName("doc.pdf");
+        att.setFileUrl("/api/attachments/files/uuid-doc.pdf");
+        when(attachmentRepository.findById(99L)).thenReturn(Optional.of(att));
+        issueService.deleteAttachment("PROJ1-600", 99L, user);
+        verify(fileStorageService).deleteFile("/api/attachments/files/uuid-doc.pdf");
+        verify(attachmentRepository).delete(att);
+
+        // duplicate link throws ValidationException
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("PROJ1-601")).thenReturn(Optional.of(other));
+        when(projectSecurity.isMember(1L)).thenReturn(true);
+        when(linkRepository.findAllLinksForIssue(600L)).thenReturn(java.util.List.of(link));
+        assertThrows(ValidationException.class,
+                () -> issueService.linkIssue("PROJ1-600", "PROJ1-601", "RELATES_TO", user));
+
+        // createIssue with estimates, dueDate, labels, assigneeId
+        CreateIssueRequest createReq = new CreateIssueRequest();
+        createReq.setSummary("Full issue");
+        createReq.setType(IssueType.STORY);
+        createReq.setPriority(Priority.HIGH);
+        createReq.setEstimates("1d 2h");
+        createReq.setDueDate(java.time.LocalDate.now().plusDays(5));
+        createReq.setLabels(java.util.List.of("backend"));
+        createReq.setAssigneeId(77L);
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(statusRepository.findFirstByProjectIdAndIsInitialTrueOrderByPositionAscIdAsc(1L)).thenReturn(Optional.of(todo));
+        when(keyGenerator.generateNextKey(1L, "TEST")).thenReturn("TEST-602");
+        when(userRepository.findById(77L)).thenReturn(Optional.of(colleague));
+        var created = issueService.createIssue(1L, createReq, user);
+        assertEquals("TEST-602", created.getIssueKey());
+
+        // convertToIssue from SUB_TASK
+        Issue parentIssue = new Issue();
+        parentIssue.setId(603L);
+        parentIssue.setIssueKey("TEST-603");
+        parentIssue.setProject(project);
+
+        Issue subIssue = new Issue();
+        subIssue.setId(604L);
+        subIssue.setIssueKey("TEST-604");
+        subIssue.setType(IssueType.SUB_TASK);
+        subIssue.setParent(parentIssue);
+        subIssue.setProject(project);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-604")).thenReturn(Optional.of(subIssue));
+        issueService.convertToIssue("TEST-604", IssueType.TASK, user);
+        assertEquals(IssueType.TASK, subIssue.getType());
+        assertNull(subIssue.getParent());
+
+        // uploadAttachment with PNG and PDF magic bytes
+        com.pms.backend.config.AppProperties.Upload uploadCfg = new com.pms.backend.config.AppProperties.Upload();
+        uploadCfg.setMaxFileSize(10_000_000L);
+        when(appProperties.getUpload()).thenReturn(uploadCfg);
+
+        org.springframework.mock.web.MockMultipartFile pngFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "pic.png", "image/png", new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+        when(fileStorageService.uploadFile(any())).thenReturn("stored.png");
+        when(fileStorageService.getFileUrl("stored.png")).thenReturn("/api/attachments/files/stored.png");
+        when(attachmentRepository.save(any(IssueAttachment.class))).thenAnswer(inv -> {
+            IssueAttachment a = inv.getArgument(0);
+            a.setId(123L);
+            return a;
+        });
+        assertNotNull(issueService.uploadAttachment("PROJ1-600", pngFile, user));
+
+        org.springframework.mock.web.MockMultipartFile pdfFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "doc.pdf", "application/pdf", "%PDF-1.4 content".getBytes());
+        assertNotNull(issueService.uploadAttachment("PROJ1-600", pdfFile, user));
+
+        org.springframework.mock.web.MockMultipartFile jpgFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "photo.jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00});
+        assertNotNull(issueService.uploadAttachment("PROJ1-600", jpgFile, user));
+
+        org.springframework.mock.web.MockMultipartFile txtFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "note.txt", "text/plain", "hello".getBytes());
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> issueService.uploadAttachment("PROJ1-600", txtFile, user));
+    }
 }

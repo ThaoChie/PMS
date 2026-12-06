@@ -331,4 +331,83 @@ public class ApprovalRequestServiceTest {
         step.setStatus(ApprovalStepStatus.PENDING);
         return step;
     }
+
+    @Test
+    void approveRejectReminderEscalateExpireAndQueries() {
+        User otherPm = new User();
+        otherPm.setId(2L);
+        otherPm.setEmail("pm2@test.com");
+
+        ApprovalRequest req = buildPendingRequest(700L);
+        req.setRequester(requester);
+        ApprovalStep step1 = buildPendingStep(1, ApprovalApproverRole.PM);
+        ApprovalStep step2 = buildPendingStep(2, ApprovalApproverRole.ADMIN);
+        step2.setStatus(ApprovalStepStatus.WAITING);
+        req.setSteps(List.of(step1, step2));
+
+        when(projectSecurity.getCurrentUser()).thenReturn(
+                new AuthUserPrincipal(2L, "pm2@test.com", "pw", true, List.of()));
+        when(requestRepository.findByIdWithDetails(700L)).thenReturn(Optional.of(req));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(otherPm));
+        when(memberRepository.findByProjectIdAndUserId(project.getId(), 2L))
+                .thenReturn(Optional.of(new ProjectMember(project, otherPm, ProjectRole.PM)));
+
+        // sendReminder, escalate
+        when(memberRepository.findByProjectId(project.getId()))
+                .thenReturn(List.of(new ProjectMember(project, otherPm, ProjectRole.PM)));
+        com.pms.backend.model.AppAdmin appAdmin = new com.pms.backend.model.AppAdmin();
+        org.springframework.test.util.ReflectionTestUtils.setField(appAdmin, "user", admin);
+        when(appAdminRepository.findAll()).thenReturn(List.of(appAdmin));
+
+        service.sendReminder(700L);
+        assertEquals(1, step1.getReminderCount());
+        service.escalate(700L);
+
+        // approve step 1 -> activates step 2
+        ApprovalDecisionRequest decision = new ApprovalDecisionRequest();
+        decision.setComment("Looks good");
+        service.approve(700L, decision);
+        assertEquals(ApprovalStepStatus.APPROVED, step1.getStatus());
+        assertEquals(ApprovalStepStatus.PENDING, step2.getStatus());
+
+        // approve step 2 as admin -> completes & applies
+        when(projectSecurity.getCurrentUser()).thenReturn(new AuthUserPrincipal(3L, "admin@test.com", "pw", true, List.of()));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(admin));
+        when(appAdminRepository.existsByUserId(3L)).thenReturn(true);
+        service.approve(700L, decision);
+        assertEquals(ApprovalRequestStatus.APPROVED, req.getStatus());
+        verify(applyService).apply(700L);
+
+        // reject requires non-blank comment
+        ApprovalRequest req2 = buildPendingRequest(701L);
+        req2.setRequester(requester);
+        ApprovalStep s2 = buildPendingStep(1, ApprovalApproverRole.PM);
+        req2.setSteps(List.of(s2));
+        when(requestRepository.findByIdWithDetails(701L)).thenReturn(Optional.of(req2));
+        when(projectSecurity.getCurrentUser()).thenReturn(new AuthUserPrincipal(2L, "pm2@test.com", "pw", true, List.of()));
+
+        ApprovalDecisionRequest emptyReject = new ApprovalDecisionRequest();
+        assertThrows(BusinessException.class, () -> service.reject(701L, emptyReject));
+
+        ApprovalDecisionRequest validReject = new ApprovalDecisionRequest();
+        validReject.setComment("Not ready");
+        service.reject(701L, validReject);
+        assertEquals(ApprovalRequestStatus.REJECTED, req2.getStatus());
+
+        // expire
+        ApprovalRequest req3 = buildPendingRequest(702L);
+        req3.setRequester(requester);
+        when(requestRepository.findByIdWithDetails(702L)).thenReturn(Optional.of(req3));
+        service.expire(702L);
+        assertEquals(ApprovalRequestStatus.EXPIRED, req3.getStatus());
+
+        // findByProject & findPendingForMe
+        when(approvalHibernateDao.findByProjectId(100L, "PENDING", "PROJECT_CLOSE", 0, 20))
+                .thenReturn(com.pms.backend.wrapper.PageWrapper.of(List.of(req), 0, 20, 1));
+        assertEquals(1, service.findByProject(100L, "PENDING", "PROJECT_CLOSE", 0, 20).getContent().size());
+
+        when(memberRepository.findAll()).thenReturn(List.of(new ProjectMember(project, otherPm, ProjectRole.PM)));
+        when(approvalHibernateDao.findPendingForUser(eq(2L), anyBoolean(), anyList())).thenReturn(List.of(req2));
+        assertEquals(1, service.findPendingForMe().size());
+    }
 }

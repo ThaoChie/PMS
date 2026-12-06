@@ -108,6 +108,9 @@ public class GlobalExceptionHandler {
     }
 
     private String rootCauseMessage(Throwable ex) {
+        if (ex == null) {
+            return "";
+        }
         Throwable cur = ex;
         while (cur.getCause() != null && cur.getCause() != cur) {
             cur = cur.getCause();
@@ -126,6 +129,9 @@ public class GlobalExceptionHandler {
             cur = cur.getCause() != cur ? cur.getCause() : null;
         }
         String msg = rootCauseMessage(ex);
+        if (msg == null) {
+            return "";
+        }
         java.util.regex.Matcher m =
                 java.util.regex.Pattern.compile("constraint \"([^\"]+)\"").matcher(msg);
         return m.find() ? m.group(1).toLowerCase() : "";

@@ -51,11 +51,7 @@ public class GoogleAuthServiceImpl implements IGoogleAuthService {
                 throw new UnauthorizedException("Google ID Token không được để trống");
             }
 
-            GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), new GsonFactory())
-                    .setAudience(Collections.singletonList(googleClientId))
-                    .build();
-
-            GoogleIdToken idToken = verifier.verify(request.getIdToken());
+            GoogleIdToken idToken = verifyGoogleIdToken(request.getIdToken());
             if (idToken == null) {
                 throw new UnauthorizedException("Google ID Token không hợp lệ hoặc đã hết hạn");
             }
@@ -108,5 +104,12 @@ public class GoogleAuthServiceImpl implements IGoogleAuthService {
         } catch (Exception e) {
             throw new UnauthorizedException("Đăng nhập bằng Google thất bại: " + e.getMessage());
         }
+    }
+
+    protected GoogleIdToken verifyGoogleIdToken(String rawIdToken) throws Exception {
+        GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), new GsonFactory())
+                .setAudience(Collections.singletonList(googleClientId))
+                .build();
+        return verifier.verify(rawIdToken);
     }
 }

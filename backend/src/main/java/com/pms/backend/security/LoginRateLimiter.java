@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class LoginRateLimiter {
 
     private static final int MAX_ATTEMPTS = 5;
-    private static final long LOCK_DURATION_SECONDS = 15 * 60; // 15 minutes
+    private static final long LOCK_DURATION_SECONDS = 15L * 60; // 15 minutes
 
     private static class AttemptRecord {
         int attempts;

@@ -11,7 +11,7 @@ public final class DurationParser {
     // Pattern matching components with optional decimals: e.g. 1.5d, 2.5h, 30m, 1h 30m
     private static final Pattern COMPONENT_PATTERN = Pattern.compile(
             "(\\d+(?:[.,]\\d+)?)\\s*(d(?:ays?)?|ngày|h(?:(?:ou)?rs?)?|tiếng|giờ|m(?:in(?:ute)?s?)?|phút)?",
-            Pattern.CASE_INSENSITIVE
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
     );
 
     private DurationParser() {}
@@ -25,10 +25,20 @@ public final class DurationParser {
             return false;
         }
         String trimmed = input.trim().toLowerCase();
-        if (trimmed.startsWith("-") || trimmed.contains("-")) {
+        if (trimmed.contains("-")) {
             return false;
         }
-        return trimmed.matches("^(?:\\d+(?:[.,]\\d+)?\\s*(?:d(?:ays?)?|ngày|h(?:(?:ou)?rs?)?|tiếng|giờ|m(?:in(?:ute)?s?)?|phút)?\\s*)+$");
+        Matcher m = COMPONENT_PATTERN.matcher(trimmed);
+        int end = 0;
+        boolean matchedAny = false;
+        while (m.find()) {
+            if (!trimmed.substring(end, m.start()).isBlank()) {
+                return false;
+            }
+            matchedAny = true;
+            end = m.end();
+        }
+        return matchedAny && trimmed.substring(end).isBlank();
     }
 
     /**

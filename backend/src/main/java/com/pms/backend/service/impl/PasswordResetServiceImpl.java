@@ -78,7 +78,7 @@ public class PasswordResetServiceImpl implements IPasswordResetService {
         tokenRepository.save(resetToken);
 
         // Send email with reset URL
-        String frontendBase = appProperties.getFrontendUrl() != null ? appProperties.getFrontendUrl().replaceAll("/+$", "") : "https://pms-chi-self.vercel.app";
+        String frontendBase = appProperties.getFrontendUrl() != null ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/') : "https://pms-chi-self.vercel.app";
         String resetUrl = frontendBase + "/reset-password?token=" + rawToken;
         mailService.sendMailAsync(
                 user.getEmail(),

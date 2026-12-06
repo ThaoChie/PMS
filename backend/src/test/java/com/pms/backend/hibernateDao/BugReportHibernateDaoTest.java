@@ -3,6 +3,7 @@ package com.pms.backend.hibernateDao;
 import com.pms.backend.dto.BugReportResponse;
 import com.pms.backend.dto.BugReportRowDto;
 import com.pms.backend.model.Issue;
+import com.pms.backend.model.IssueStatusHistory;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -115,5 +116,81 @@ public class BugReportHibernateDaoTest {
 
         verify(cb).greaterThanOrEqualTo(any(), eq(earlier.atStartOfDay()));
         verify(cb).lessThanOrEqualTo(any(), eq(later.atTime(LocalTime.MAX)));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void testGenerateBugReportAndListBugRows_WithBugsAndHistory() {
+        CriteriaBuilder cb = stubBugQuery(List.of());
+        CriteriaQuery<IssueStatusHistory> histQuery = mock(CriteriaQuery.class, withSettings().defaultAnswer(RETURNS_SELF));
+        Root<IssueStatusHistory> histRoot = mock(Root.class);
+        TypedQuery<IssueStatusHistory> typedHistQuery = mock(TypedQuery.class);
+        Path<Object> anyPath = mock(Path.class);
+        when(anyPath.get(any(String.class))).thenReturn(anyPath);
+        when(cb.createQuery(IssueStatusHistory.class)).thenReturn(histQuery);
+        when(histQuery.from(IssueStatusHistory.class)).thenReturn(histRoot);
+        when(histRoot.get(any(String.class))).thenReturn(anyPath);
+        when(histQuery.select(histRoot)).thenReturn(histQuery);
+        when(histQuery.where(any(jakarta.persistence.criteria.Expression.class))).thenReturn(histQuery);
+        when(histQuery.orderBy(any(jakarta.persistence.criteria.Order.class))).thenReturn(histQuery);
+        when(cb.asc(any())).thenReturn(mock(jakarta.persistence.criteria.Order.class));
+        when(entityManager.createQuery(histQuery)).thenReturn(typedHistQuery);
+
+        com.pms.backend.model.WorkflowStatus doneStatus = new com.pms.backend.model.WorkflowStatus();
+        doneStatus.setName("Done");
+        doneStatus.setCategory(com.pms.backend.enu.StatusCategory.DONE);
+
+        com.pms.backend.model.WorkflowStatus todoStatus = new com.pms.backend.model.WorkflowStatus();
+        todoStatus.setName("To Do");
+        todoStatus.setCategory(com.pms.backend.enu.StatusCategory.TODO);
+
+        com.pms.backend.model.User assignee = new com.pms.backend.model.User();
+        assignee.setFullName("Dev A");
+        com.pms.backend.model.User reporter = new com.pms.backend.model.User();
+        reporter.setEmail("qa@test.com");
+
+        LocalDateTime created = LocalDateTime.of(2026, 12, 1, 10, 0);
+        Issue bug1 = new Issue();
+        bug1.setId(1L);
+        bug1.setIssueKey("PMS-1");
+        bug1.setSummary("Bug 1");
+        bug1.setPriority(com.pms.backend.enu.Priority.HIGH);
+        bug1.setStatus(doneStatus);
+        bug1.setAssignee(assignee);
+        bug1.setReporter(reporter);
+        bug1.setCreatedAt(created);
+
+        Issue bug2 = new Issue();
+        bug2.setId(2L);
+        bug2.setIssueKey("PMS-2");
+        bug2.setSummary("Bug 2");
+        bug2.setPriority(null);
+        bug2.setStatus(todoStatus);
+        bug2.setCreatedAt(created.plusHours(1));
+
+        IssueStatusHistory h1 = new IssueStatusHistory();
+        h1.setIssue(bug1);
+        h1.setToStatus(doneStatus);
+        h1.setChangedAt(created.plusHours(3));
+
+        TypedQuery<Issue> bugTyped = (TypedQuery<Issue>) entityManager.createQuery(cb.createQuery(Issue.class));
+        // Re-stub with actual bugs
+        CriteriaBuilder cb2 = stubBugQuery(List.of(bug1, bug2));
+        when(cb2.createQuery(IssueStatusHistory.class)).thenReturn(histQuery);
+        when(cb2.asc(any())).thenReturn(mock(jakarta.persistence.criteria.Order.class));
+        when(cb2.equal(any(), any())).thenReturn(mock(Predicate.class));
+        when(typedHistQuery.getResultList()).thenReturn(List.of(h1));
+
+        BugReportResponse resp = dao.generateBugReport(1L, null, null);
+        assertEquals(2, resp.getTotalBugs());
+        assertEquals(1, resp.getResolvedBugs());
+        assertEquals(1, resp.getUnresolvedBugs());
+        assertEquals(50.0, resp.getResolutionRate());
+        assertEquals(3.0, resp.getAvgClosingTimeHours());
+
+        List<BugReportRowDto> rows = dao.listBugRows(1L, null, null);
+        assertEquals(2, rows.size());
+        assertFalse(rows.get(0).isResolved());
+        assertTrue(rows.get(1).isResolved());
     }
 }

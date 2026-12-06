@@ -146,4 +146,23 @@ public class MembershipServiceTest {
         verify(subscriptionRepository).deleteByFilterIdAndUserId(50L, 20L);
         verify(subscriptionRepository, never()).deleteByFilterIdAndUserId(51L, 20L);
     }
+
+    @Test
+    public void testGetMembers_FoundAndNotFound() {
+        when(projectRepository.existsById(99L)).thenReturn(false);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.pms.backend.exception.ResourceNotFoundException.class,
+                () -> membershipService.getMembers(99L));
+
+        when(projectRepository.existsById(1L)).thenReturn(true);
+        ProjectMember pm = new ProjectMember();
+        pm.setId(1L);
+        pm.setProject(project);
+        pm.setUser(pmUser);
+        pm.setRole(ProjectRole.PM);
+        when(memberRepository.findByProjectId(1L)).thenReturn(java.util.List.of(pm));
+
+        var res = membershipService.getMembers(1L);
+        org.junit.jupiter.api.Assertions.assertEquals(1, res.size());
+    }
 }

@@ -61,7 +61,7 @@ public class MailServiceImpl implements IMailService {
         if (variables != null) {
             context.setVariables(variables);
         }
-        String htmlContent = templateEngine.process("mail/" + templateName, context);
+        String htmlContent = renderTemplate(templateName, context);
         String fromAddress = resolveFromAddress();
 
         // 1. Priority 1: Check HTTPS Email API (Brevo / Resend) - bypasses Render SMTP port blocks (port 443 is never blocked)
@@ -90,7 +90,7 @@ public class MailServiceImpl implements IMailService {
     }
 
     private boolean trySendViaHttpApi(String fromAddress, String to, String subject, String htmlContent) {
-        String brevoKey = System.getenv("BREVO_API_KEY");
+        String brevoKey = getEnv("BREVO_API_KEY");
         if (brevoKey != null && !brevoKey.isBlank()) {
             try {
                 sendViaBrevo(brevoKey.trim(), fromAddress, to, subject, htmlContent);
@@ -101,7 +101,7 @@ public class MailServiceImpl implements IMailService {
             }
         }
 
-        String resendKey = System.getenv("RESEND_API_KEY");
+        String resendKey = getEnv("RESEND_API_KEY");
         if (resendKey != null && !resendKey.isBlank()) {
             try {
                 sendViaResend(resendKey.trim(), fromAddress, to, subject, htmlContent);
@@ -116,8 +116,7 @@ public class MailServiceImpl implements IMailService {
     }
 
     private void sendViaBrevo(String apiKey, String fromAddress, String to, String subject, String htmlContent) throws Exception {
-        URI uri = URI.create("https://api.brevo.com/v3/smtp/email");
-        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
+        HttpURLConnection conn = openConnection("https://api.brevo.com/v3/smtp/email");
         conn.setRequestMethod("POST");
         conn.setRequestProperty("api-key", apiKey);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -152,8 +151,7 @@ public class MailServiceImpl implements IMailService {
     }
 
     private void sendViaResend(String apiKey, String fromAddress, String to, String subject, String htmlContent) throws Exception {
-        URI uri = URI.create("https://api.resend.com/emails");
-        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
+        HttpURLConnection conn = openConnection("https://api.resend.com/emails");
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
@@ -202,11 +200,25 @@ public class MailServiceImpl implements IMailService {
 
     private String resolveFromAddress() {
         String fromAddress = appProperties.getMail().getFrom();
-        if (mailSender instanceof JavaMailSenderImpl impl && impl.getUsername() != null && !impl.getUsername().isBlank()) {
-            if (fromAddress == null || fromAddress.isBlank() || fromAddress.contains("no-reply@epms.com")) {
-                fromAddress = impl.getUsername();
+        if (mailSender instanceof JavaMailSenderImpl impl) {
+            String username = impl.getUsername();
+            if (username != null && !username.isBlank()
+                    && (fromAddress == null || fromAddress.isBlank() || fromAddress.contains("no-reply@epms.com"))) {
+                fromAddress = username;
             }
         }
         return (fromAddress != null && !fromAddress.isBlank()) ? fromAddress : "phuongthao.me69@gmail.com";
+    }
+
+    protected String getEnv(String name) {
+        return System.getenv(name);
+    }
+
+    protected HttpURLConnection openConnection(String url) throws Exception {
+        return (HttpURLConnection) URI.create(url).toURL().openConnection();
+    }
+
+    protected String renderTemplate(String templateName, Context context) {
+        return templateEngine.process("mail/" + templateName, context);
     }
 }

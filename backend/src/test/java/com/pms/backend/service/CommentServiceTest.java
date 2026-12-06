@@ -137,4 +137,43 @@ public class CommentServiceTest {
         assertThrows(ForbiddenException.class, () ->
                 commentService.updateComment("TEST-1", 5L, updateReq, stranger));
     }
+
+    @Test
+    void testGetUpdateDeleteAndSearchUsers() {
+        Comment c = new Comment(issue, author, "<p>Hi</p>");
+        c.setId(50L);
+
+        when(commentRepository.findByIssueKeyOrderByCreatedAtAsc("TEST-1")).thenReturn(List.of(c));
+        assertEquals(1, commentService.getComments("TEST-1").size());
+
+        when(commentRepository.findById(50L)).thenReturn(Optional.of(c));
+        when(commentRepository.save(any(Comment.class))).thenAnswer(inv -> inv.getArgument(0));
+        UpdateCommentRequest updateReq = new UpdateCommentRequest();
+        updateReq.setContent("<p>Updated</p>");
+        assertEquals("<p>Updated</p>", commentService.updateComment("TEST-1", 50L, updateReq, author).getContent());
+
+        // Non-author non-PM throws ForbiddenException on delete
+        User outsider = new User();
+        outsider.setId(999L);
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        assertThrows(ForbiddenException.class, () -> commentService.deleteComment("TEST-1", 50L, outsider));
+
+        // Blank content throws BusinessException
+        updateReq.setContent("   ");
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> commentService.updateComment("TEST-1", 50L, updateReq, author));
+
+        // Author can delete
+        commentService.deleteComment("TEST-1", 50L, author);
+        verify(commentRepository).delete(c);
+
+        // searchProjectUsers with projectId and without projectId
+        ProjectMember pm = new ProjectMember();
+        pm.setUser(author);
+        when(projectMemberRepository.findByProjectId(1L)).thenReturn(List.of(pm));
+        assertEquals(1, commentService.searchProjectUsers(1L, "Author", author).size());
+
+        when(userRepository.findAll()).thenReturn(List.of(author));
+        assertEquals(1, commentService.searchProjectUsers(null, "Author", author).size());
+    }
 }

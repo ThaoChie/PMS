@@ -231,6 +231,7 @@ public class ApprovalRequestServiceImpl implements IApprovalRequestService {
         return mapper.toResponse(saved, principal.getId());
     }
 
+    @Transactional
     public void tryStartProcess(Long requestId, Map<String, Object> vars) {
         try {
             processEngineClient.startApprovalProcess(requestId, vars)
@@ -591,8 +592,9 @@ public class ApprovalRequestServiceImpl implements IApprovalRequestService {
 
     @Override
     public String triggerDueReminder() {
-        if (runtimeServiceProvider != null && runtimeServiceProvider.getIfAvailable() != null) {
-            runtimeServiceProvider.getIfAvailable().startProcessInstanceByKey("due-date-reminder");
+        org.flowable.engine.RuntimeService rs = runtimeServiceProvider != null ? runtimeServiceProvider.getIfAvailable() : null;
+        if (rs != null) {
+            rs.startProcessInstanceByKey("due-date-reminder");
             return "Đã kích hoạt quy trình due-date-reminder thành công";
         }
         return "BPMN Engine không khả dụng (cờ camunda.enabled đang tắt)";

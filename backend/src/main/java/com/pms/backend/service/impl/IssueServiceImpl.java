@@ -1041,7 +1041,7 @@ public class IssueServiceImpl implements IIssueService {
 
         String note = request.getNote() != null ? request.getNote().trim() : "";
         String frontendBase = appProperties != null && appProperties.getFrontendUrl() != null 
-                ? appProperties.getFrontendUrl().replaceAll("/+$", "") 
+                ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/')
                 : "https://pms-chi-self.vercel.app";
         String issuePath = "/issues/" + issue.getIssueKey();
         String fullLink = frontendBase + issuePath;

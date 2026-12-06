@@ -80,7 +80,8 @@ public class FileStorageServiceImpl implements IFileStorageService {
     @Override
     @Transactional
     public String uploadFile(MultipartFile file) {
-        String cleanOriginalName = file.getOriginalFilename() != null ? file.getOriginalFilename().replaceAll("[^a-zA-Z0-9.\\-_]", "_") : "file";
+        String rawOriginal = file.getOriginalFilename();
+        String cleanOriginalName = rawOriginal != null ? rawOriginal.replaceAll("[^a-zA-Z0-9.\\-_]", "_") : "file";
         String fileName = UUID.randomUUID().toString() + "-" + cleanOriginalName;
 
         // 1. Try MinIO if available

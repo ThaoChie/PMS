@@ -125,7 +125,7 @@ public class NotificationServiceImpl implements INotificationService {
                 // and skip APPROVAL_RESULT as it is explicitly controlled by the PM sendEmail checkbox)
                 if (type != NotificationType.INVITE_RECEIVED && type != NotificationType.APPROVAL_RESULT && recipient.getEmail() != null && !recipient.getEmail().isBlank()) {
                     String frontendBase = appProperties != null && appProperties.getFrontendUrl() != null 
-                            ? appProperties.getFrontendUrl().replaceAll("/+$", "") 
+                            ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/')
                             : "https://pms-chi-self.vercel.app";
 
                     String emailActionLink = link;

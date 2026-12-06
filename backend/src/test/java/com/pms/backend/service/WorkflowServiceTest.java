@@ -1113,4 +1113,62 @@ public class WorkflowServiceTest {
                 h.getComment() != null && h.getComment().contains("Lý do từ chối: Làm sai yêu cầu phần API")
         ));
     }
+
+    @Test
+    void testGetTransitionsForIssue_AndRejectIssue() {
+        WorkflowStatus pending = new WorkflowStatus();
+        pending.setId(20L);
+        pending.setName("Pending Approval");
+        pending.setCategory(StatusCategory.IN_PROGRESS);
+
+        WorkflowStatus inProgress = new WorkflowStatus();
+        inProgress.setId(21L);
+        inProgress.setName("In Progress");
+        inProgress.setCategory(StatusCategory.IN_PROGRESS);
+
+        WorkflowTransition normalT = new WorkflowTransition();
+        normalT.setId(1L);
+        normalT.setName("Normal");
+        normalT.setFromStatus(pending);
+        normalT.setToStatus(inProgress);
+        normalT.setType(TransitionType.NORMAL);
+
+        WorkflowTransition rejectT = new WorkflowTransition();
+        rejectT.setId(2L);
+        rejectT.setName("Reject");
+        rejectT.setFromStatus(pending);
+        rejectT.setToStatus(inProgress);
+        rejectT.setType(TransitionType.REJECT);
+
+        User assignee = new User();
+        assignee.setId(99L);
+        assignee.setEmail("dev@test.com");
+
+        Issue issue = new Issue();
+        issue.setId(50L);
+        issue.setIssueKey("TEST-50");
+        issue.setSummary("Need review");
+        issue.setProject(project);
+        issue.setStatus(pending);
+        issue.setAssignee(assignee);
+        issue.setReporter(pmUser);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-50")).thenReturn(Optional.of(issue));
+        when(transitionRepository.findByFromStatusId(20L)).thenReturn(List.of(normalT, rejectT));
+
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        assertEquals(1, workflowService.getTransitionsForIssue("TEST-50", memberUser).size());
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.rejectIssue("TEST-50", "Bad", memberUser));
+
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(true);
+        assertEquals(2, workflowService.getTransitionsForIssue("TEST-50", pmUser).size());
+
+        assertThrows(ValidationException.class, () -> workflowService.rejectIssue("TEST-50", "  ", pmUser));
+
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
+        Issue rejected = workflowService.rejectIssue("TEST-50", "Missing unit tests", true, pmUser);
+        assertEquals(inProgress, rejected.getStatus());
+        verify(notificationService).notify(eq(com.pms.backend.enu.NotificationType.APPROVAL_RESULT), anyList(), anyString(), anyString(), anyString(), eq("TEST-50"), eq(pmUser));
+    }
 }

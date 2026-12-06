@@ -116,4 +116,58 @@ class SearchControllerTest {
         assertEquals(List.of("backend", "urgent"), res.getData());
         verify(dao).findAvailableLabels(List.of(1L), List.of(1L));
     }
+
+    @Test
+    void searchAndExportIssues_SuccessAndValidation() {
+        IssueSearchDao dao = mock(IssueSearchDao.class);
+        IExportService exportService = mock(IExportService.class);
+        ProjectMemberRepository memberRepo = mock(ProjectMemberRepository.class);
+        RecentViewRepository recentRepo = mock(RecentViewRepository.class);
+        IUserService userService = mock(IUserService.class);
+
+        User user = new User();
+        user.setId(10L);
+        user.setEmail("member@example.com");
+
+        Project p1 = new Project();
+        p1.setId(1L);
+        ProjectMember pm = new ProjectMember();
+        pm.setProject(p1);
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("member@example.com", "N/A"));
+        when(userService.getUserByEmail("member@example.com")).thenReturn(user);
+        when(memberRepo.findByUserId(10L)).thenReturn(List.of(pm));
+        when(recentRepo.findTop20ByUserIdOrderByViewedAtDesc(10L)).thenReturn(List.of());
+
+        SearchController controller = new SearchController(dao, exportService, memberRepo, recentRepo, userService);
+
+        // fromDate > toDate
+        IssueSearchRequest badRange = new IssueSearchRequest();
+        badRange.setFromDate(java.time.LocalDate.of(2026, 12, 10));
+        badRange.setToDate(java.time.LocalDate.of(2026, 12, 5));
+        assertThrows(BusinessException.class, () -> controller.searchIssues(badRange, 0, 20));
+
+        // searchIssues success
+        when(dao.searchIssuesPage(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(List.of(1L)),
+                org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.eq(List.of()),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+        var searchRes = controller.searchIssues(null, 0, 20);
+        assertEquals(0, searchRes.getData().getContent().size());
+
+        // invalid export format
+        assertThrows(BusinessException.class, () -> controller.exportIssues(null, "pdf"));
+
+        // valid csv & xlsx export
+        when(exportService.exportIssues(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("csv"),
+                org.mockito.ArgumentMatchers.eq(List.of(1L)), org.mockito.ArgumentMatchers.eq(10L),
+                org.mockito.ArgumentMatchers.eq(List.of()))).thenReturn(new byte[]{1});
+        assertEquals(200, controller.exportIssues(null, "csv").getStatusCode().value());
+
+        when(exportService.exportIssues(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("xlsx"),
+                org.mockito.ArgumentMatchers.eq(List.of(1L)), org.mockito.ArgumentMatchers.eq(10L),
+                org.mockito.ArgumentMatchers.eq(List.of()))).thenReturn(new byte[]{2});
+        assertEquals(200, controller.exportIssues(new IssueSearchRequest(), "xlsx").getStatusCode().value());
+    }
 }

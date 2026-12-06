@@ -84,7 +84,7 @@ public class ProgressReportExportService {
         String unitText = isHoursMetric(r) ? "Giờ ước tính (hours)" : "Số công việc (issues)";
         return new String[][]{
                 {"Dự án", projectLabel},
-                {"Khoảng thời gian", fmtDate(r.getFrom()) + " – " + fmtDate(r.getTo())},
+                {"Khoảng thời gian", r != null ? fmtDate(r.getFrom()) + " – " + fmtDate(r.getTo()) : ""},
                 {"Đơn vị", unitText},
                 {"Ngày xuất", LocalDateTime.now(VN).format(DATE_TIME)},
         };
@@ -92,9 +92,9 @@ public class ProgressReportExportService {
 
     private static String[][] summaryRows(ProgressReportResponse r) {
         String unitSuffix = isHoursMetric(r) ? " (giờ)" : " (công việc)";
-        double totalScope = r.getTotalScope();
-        double completed = r.getCurrentCompleted();
-        double remaining = r.getCurrentRemaining();
+        double totalScope = r != null ? r.getTotalScope() : 0;
+        double completed = r != null ? r.getCurrentCompleted() : 0;
+        double remaining = r != null ? r.getCurrentRemaining() : 0;
         long completionPct = totalScope > 0 ? Math.round((completed / totalScope) * 100.0) : 0;
 
         return new String[][]{
@@ -102,7 +102,7 @@ public class ProgressReportExportService {
                 {"Đã hoàn thành" + unitSuffix, trimNumber(completed)},
                 {"Còn lại" + unitSuffix, trimNumber(remaining)},
                 {"Tỷ lệ hoàn thành (%)", completionPct + "%"},
-                {"Đánh giá tiến độ", r.isAtRisk() ? "Có nguy cơ trễ tiến độ" : "Đúng tiến độ dự kiến"},
+                {"Đánh giá tiến độ", r != null && r.isAtRisk() ? "Có nguy cơ trễ tiến độ" : "Đúng tiến độ dự kiến"},
         };
     }
 

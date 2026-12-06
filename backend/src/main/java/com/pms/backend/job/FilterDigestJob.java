@@ -187,7 +187,7 @@ public class FilterDigestJob {
     String buildDigestLink(SavedFilter filter, IssueSearchRequest searchReq) {
         String frontendBase = (appProperties != null && appProperties.getFrontendUrl() != null
                 && !appProperties.getFrontendUrl().isBlank())
-                ? appProperties.getFrontendUrl().replaceAll("/+$", "")
+                ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/')
                 : DEFAULT_FRONTEND_URL;
 
         Long projectId = (searchReq != null && searchReq.getProjectIds() != null && !searchReq.getProjectIds().isEmpty())

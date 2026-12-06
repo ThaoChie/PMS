@@ -245,5 +245,114 @@ public class CustomFieldServiceTest {
         verify(customFieldValueRepository).save(row1);
         verify(customFieldValueRepository).deleteAll(List.of(row2));
     }
+
+    @Test
+    public void testUpdateDeleteGetIssueFieldsAndValidationDefinitions() {
+        ProjectCustomField field = new ProjectCustomField();
+        field.setId(10L);
+        field.setProject(project);
+        field.setFieldKey("score");
+        field.setName("Score");
+        field.setType("NUMBER");
+        field.setDefaultValue("5");
+        field.setOptions("min=0,max=10");
+
+        when(customFieldRepository.findById(10L)).thenReturn(Optional.of(field));
+        when(customFieldRepository.save(any(ProjectCustomField.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateCustomFieldRequest upReq = new UpdateCustomFieldRequest();
+        upReq.setName("Score Updated");
+        upReq.setType("NUMBER");
+        upReq.setOptions("min=1,max=100");
+        upReq.setDefaultValue("50");
+        upReq.setRequired(true);
+        upReq.setDescription("Desc");
+        upReq.setPosition(2);
+
+        CustomFieldDto updated = customFieldService.updateCustomField(1L, 10L, upReq, pmUser);
+        assertEquals("Score Updated", updated.getName());
+
+        // Validation errors on update
+        upReq.setType("INVALID");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setType("DROPDOWN");
+        upReq.setOptions("A, B");
+        upReq.setDefaultValue("C");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setOptions("A, a");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setType("DATE");
+        upReq.setOptions(null);
+        upReq.setDefaultValue("not-a-date");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setType("CHECKBOX");
+        upReq.setDefaultValue("maybe");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        // getIssueCustomFields with value & default fallback
+        ProjectCustomField field2 = new ProjectCustomField();
+        field2.setId(11L);
+        field2.setProject(project);
+        field2.setFieldKey("flag");
+        field2.setName("Flag");
+        field2.setType("CHECKBOX");
+        field2.setDefaultValue("true");
+
+        Issue issue = new Issue();
+        issue.setId(99L);
+        issue.setProject(project);
+        when(customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(1L)).thenReturn(List.of(field, field2));
+        when(customFieldValueRepository.findByIssueId(99L))
+                .thenReturn(List.of(new com.pms.backend.model.IssueCustomFieldValue(issue, field, "75")));
+
+        var issueFields = customFieldService.getIssueCustomFields(99L, 1L);
+        assertEquals(2, issueFields.size());
+        assertEquals("75", issueFields.get(0).getValue());
+        assertEquals("true", issueFields.get(1).getValue());
+
+        // deleteCustomField
+        customFieldService.deleteCustomField(1L, 10L, pmUser);
+        verify(customFieldRepository).delete(field);
+
+        // NUMBER min/max validation in definition
+        upReq.setType("NUMBER");
+        upReq.setOptions("min=10,max=5");
+        upReq.setDefaultValue("7");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setOptions("min=10,max=20");
+        upReq.setDefaultValue("5");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setDefaultValue("25");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        // validateAndSaveIssueCustomFields for NUMBER, DATE, CHECKBOX
+        ProjectCustomField dateField = new ProjectCustomField();
+        dateField.setId(12L);
+        dateField.setProject(project);
+        dateField.setFieldKey("due_custom");
+        dateField.setName("Due Custom");
+        dateField.setType("DATE");
+
+        ProjectCustomField cbField = new ProjectCustomField();
+        cbField.setId(13L);
+        cbField.setProject(project);
+        cbField.setFieldKey("approved");
+        cbField.setName("Approved");
+        cbField.setType("CHECKBOX");
+
+        when(customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(1L))
+                .thenReturn(List.of(field, dateField, cbField));
+        customFieldService.validateAndSaveIssueCustomFields(issue, Map.of(
+                "score", "50",
+                "due_custom", "2026-12-31",
+                "approved", "true"
+        ));
+    }
 }
 

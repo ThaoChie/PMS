@@ -217,7 +217,7 @@ public class BugReportExportService {
                 cell(row, 0, priorityLabel(it.getPriority()), st.getDataLeftStyle(z));
                 num(row, 1, it.getResolved(), st.getDataIntegerStyle(z));
                 num(row, 2, it.getUnresolved(), st.getDataIntegerStyle(z));
-                num(row, 3, it.getResolved() + it.getUnresolved(), st.getDataIntegerStyle(z));
+                num(row, 3, (double) it.getResolved() + it.getUnresolved(), st.getDataIntegerStyle(z));
             }
             r++;
 

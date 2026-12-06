@@ -435,7 +435,7 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
                 .toLowerCase()
                 .replaceAll("[^a-z0-9_]+", "_")
                 .replaceAll("_+", "_")
-                .replaceAll("^_|_$", "");
+                .replaceAll("(^_)|(_$)", "");
         if (slug.length() < 2) {
             slug = slug + "_field";
         }

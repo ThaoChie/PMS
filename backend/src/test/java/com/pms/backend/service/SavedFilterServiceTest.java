@@ -171,4 +171,66 @@ public class SavedFilterServiceTest {
 
         assertTrue(result.isEmpty());
     }
+
+    @Test
+    void testGetCreateUpdateDeleteFilter_FullCrudAndValidation() {
+        savedFilter.setCriteria("{\"projectIds\":[1]}");
+        when(filterRepository.findById(100L)).thenReturn(Optional.of(savedFilter));
+        when(subscriptionRepository.findByFilterIdAndUserId(100L, owner.getId())).thenReturn(Optional.empty());
+
+        // getFilterById: owner succeeds, non-shared user fails
+        assertEquals("Filter 1", savedFilterService.getFilterById(100L, owner).getName());
+        assertThrows(com.pms.backend.exception.ForbiddenException.class, () -> savedFilterService.getFilterById(100L, unauthorizedUser));
+
+        // getFilterById: shared user without project access fails
+        savedFilter.getSharedUsers().add(authorizedUser);
+        when(projectMemberRepository.findByUserId(authorizedUser.getId())).thenReturn(List.of());
+        assertThrows(com.pms.backend.exception.ForbiddenException.class, () -> savedFilterService.getFilterById(100L, authorizedUser));
+
+        // createFilter with filters map, sharedWithUserIds, and emailSubscription
+        com.pms.backend.dto.CreateFilterRequest createReq = new com.pms.backend.dto.CreateFilterRequest();
+        createReq.setName("New Filter");
+        createReq.setFilters(java.util.Map.of("projectIds", List.of(1L)));
+        createReq.setSharedWithUserIds(List.of(authorizedUser.getId()));
+        createReq.setEmailSubscription(true);
+        createReq.setFrequency("DAILY");
+        createReq.setSendHour(8);
+
+        com.pms.backend.model.ProjectMember pm = new com.pms.backend.model.ProjectMember();
+        pm.setUser(authorizedUser);
+        com.pms.backend.model.Project p1 = new com.pms.backend.model.Project();
+        p1.setId(1L);
+        pm.setProject(p1);
+        when(projectMemberRepository.findByUserId(authorizedUser.getId())).thenReturn(List.of(pm));
+        when(userRepository.findById(authorizedUser.getId())).thenReturn(Optional.of(authorizedUser));
+        when(userRepository.findAllById(List.of(authorizedUser.getId()))).thenReturn(List.of(authorizedUser));
+        when(filterRepository.save(any(SavedFilter.class))).thenAnswer(inv -> {
+            SavedFilter sf = inv.getArgument(0);
+            if (sf.getId() == null) sf.setId(101L);
+            return sf;
+        });
+
+        var created = savedFilterService.createFilter(createReq, owner);
+        assertEquals("New Filter", created.getName());
+        assertTrue(created.isEmailSubscription());
+
+        // Invalid criteria JSON throws
+        com.pms.backend.dto.CreateFilterRequest badJson = new com.pms.backend.dto.CreateFilterRequest();
+        badJson.setName("Bad");
+        badJson.setCriteria("{not-json");
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> savedFilterService.createFilter(badJson, owner));
+
+        // updateFilter: non-owner fails, owner succeeds
+        assertThrows(com.pms.backend.exception.ForbiddenException.class, () -> savedFilterService.updateFilter(100L, createReq, authorizedUser));
+        when(subscriptionRepository.findByFilterIdAndUserId(100L, owner.getId())).thenReturn(Optional.empty());
+        when(subscriptionRepository.findByFilterId(100L)).thenReturn(List.of());
+        var updated = savedFilterService.updateFilter(100L, createReq, owner);
+        assertEquals("New Filter", updated.getName());
+
+        // deleteFilter: non-owner fails, owner succeeds
+        assertThrows(com.pms.backend.exception.ForbiddenException.class, () -> savedFilterService.deleteFilter(100L, authorizedUser));
+        savedFilterService.deleteFilter(100L, owner);
+        verify(filterRepository).delete(savedFilter);
+    }
 }

@@ -149,4 +149,25 @@ public class WorklogServiceTest {
         verify(issueRepository, times(1)).save(issue);
         verify(watcherService, times(1)).watchIssue(issue, assignee);
     }
+
+    @Test
+    public void testGetWorklogs_AndInvalidDurationAndNotFound() {
+        Worklog w = new Worklog(issue, assignee, 30, LocalDate.now(), "fix");
+        w.setId(5L);
+        when(worklogRepository.findByIssueKeyOrderByWorkDateDesc("TEST-1")).thenReturn(java.util.List.of(w));
+        assertEquals(1, worklogService.getWorklogs("TEST-1").size());
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("MISSING")).thenReturn(Optional.empty());
+        assertThrows(com.pms.backend.exception.ResourceNotFoundException.class,
+                () -> worklogService.logWork("MISSING", new CreateWorklogRequest(), assignee));
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-1")).thenReturn(Optional.of(issue));
+        CreateWorklogRequest badDur = new CreateWorklogRequest();
+        badDur.setTimeSpent("invalid");
+        assertThrows(ValidationException.class, () -> worklogService.logWork("TEST-1", badDur, assignee));
+
+        CreateWorklogRequest zeroDur = new CreateWorklogRequest();
+        zeroDur.setTimeSpent("0m");
+        assertThrows(ValidationException.class, () -> worklogService.logWork("TEST-1", zeroDur, assignee));
+    }
 }

@@ -43,7 +43,7 @@ public class MailConfig {
 
         Properties javaMailProps = new Properties();
         javaMailProps.put("mail.smtp.auth", "true");
-        javaMailProps.put("mail.smtp.ssl.trust", "*");
+        javaMailProps.put("mail.smtp.ssl.checkserveridentity", "true");
         javaMailProps.put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3");
         javaMailProps.put("mail.smtp.connectiontimeout", "10000");
         javaMailProps.put("mail.smtp.timeout", "10000");

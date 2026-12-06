@@ -243,8 +243,9 @@ public class IssueController {
             @PathVariable String issueKey,
             @Valid @RequestBody RejectIssueRequest request
     ) {
+        String reason = request != null ? request.getReason() : null;
         Boolean sendEmail = request != null ? request.getSendEmail() : null;
-        Issue updated = workflowService.rejectIssue(issueKey, request.getReason(), sendEmail, getCurrentUser());
+        Issue updated = workflowService.rejectIssue(issueKey, reason, sendEmail, getCurrentUser());
         return ApiResponse.success(IssueResponse.from(updated));
     }
 

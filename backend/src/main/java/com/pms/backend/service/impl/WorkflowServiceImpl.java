@@ -788,7 +788,7 @@ public class WorkflowServiceImpl implements IWorkflowService {
         }
 
         String frontendBase = appProperties != null && appProperties.getFrontendUrl() != null 
-                ? appProperties.getFrontendUrl().replaceAll("/+$", "") 
+                ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/')
                 : "https://pms-chi-self.vercel.app";
         String link = frontendBase + "/projects/" + (issue.getProject() != null ? issue.getProject().getProjectKey() : "") + "/issues/" + issue.getIssueKey();
 

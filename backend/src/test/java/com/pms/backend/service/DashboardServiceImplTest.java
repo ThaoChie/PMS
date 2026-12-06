@@ -188,4 +188,72 @@ class DashboardServiceImplTest {
         assertTrue(response.getWatchingIssues().isEmpty());
         assertTrue(response.getRecentActivities().isEmpty());
     }
+
+    @Test
+    void testGetDashboard_ResolvesActorNamesAndFormatsAllActionTypes() {
+        DashboardServiceImpl service = new DashboardServiceImpl(
+                issueRepository, projectMemberRepository, auditLogRepository,
+                watcherService, savedFilterService, userRepository);
+
+        User currentUser = new User();
+        currentUser.setId(10L);
+        currentUser.setEmail("member@example.com");
+        currentUser.setFullName("Trần Minh");
+
+        Project projectA = new Project();
+        projectA.setId(1L);
+        projectA.setProjectKey("PMS");
+        ProjectMember pm = new ProjectMember();
+        pm.setProject(projectA);
+        pm.setUser(currentUser);
+
+        Issue issue = new Issue();
+        issue.setId(100L);
+        issue.setIssueKey("PMS-1");
+        issue.setSummary("Fix bug");
+        issue.setProject(projectA);
+
+        AuditLog l1 = new AuditLog();
+        l1.setId(1L);
+        l1.setEntityId(100L);
+        l1.setAction("CHANGE_STATUS");
+        l1.setBeforeState("To Do");
+        l1.setAfterState("Done");
+        l1.setUserEmail("member@example.com");
+        l1.setCreatedAt(java.time.LocalDateTime.now());
+
+        AuditLog l2 = new AuditLog();
+        l2.setId(2L);
+        l2.setEntityId(100L);
+        l2.setAction("LOG_WORK");
+        l2.setAfterState("Ghi nhận 2h cho PMS-1");
+
+        List<AuditLog> allLogs = new java.util.ArrayList<>(List.of(l1, l2));
+        long nextId = 3L;
+        for (String action : List.of("APPROVE_ISSUE", "REJECT_ISSUE", "CREATE_ISSUE", "UPDATE_ISSUE",
+                "DELETE_ISSUE", "ASSIGN_ISSUE", "ADD_COMMENT", "UPDATE_COMMENT", "DELETE_COMMENT",
+                "LINK_ISSUE", "SET_EPIC", "UPLOAD_ATTACHMENT", "DELETE_ATTACHMENT",
+                "CONVERT_TO_SUBTASK", "CONVERT_TO_ISSUE", "SHARE_ISSUE", "OTHER")) {
+            AuditLog extra = new AuditLog();
+            extra.setId(nextId++);
+            extra.setEntityId(100L);
+            extra.setAction(action);
+            extra.setBeforeState("A");
+            extra.setAfterState("B");
+            allLogs.add(extra);
+        }
+
+        when(projectMemberRepository.findByUserId(10L)).thenReturn(List.of(pm));
+        when(issueRepository.findTopAssignedIssues(any(), any(), any(), any())).thenReturn(List.of(issue));
+        when(watcherService.getWatchedIssues(currentUser)).thenReturn(List.of(issue));
+        when(auditLogRepository.findRecentIssueActivitiesForUser(any(), eq(10L), any())).thenReturn(allLogs);
+        when(issueRepository.findAllById(any())).thenReturn(List.of(issue));
+        when(userRepository.findByLowerEmailIn(any())).thenReturn(List.of(currentUser));
+        when(savedFilterService.getAccessibleFilters(currentUser)).thenReturn(Collections.emptyList());
+
+        DashboardResponse res = service.getDashboard(currentUser);
+        assertEquals(allLogs.size(), res.getRecentActivities().size());
+        assertEquals("Trần Minh", res.getRecentActivities().get(0).getActor());
+        assertEquals("Hệ thống", res.getRecentActivities().get(1).getActor());
+    }
 }

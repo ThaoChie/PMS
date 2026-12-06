@@ -190,7 +190,7 @@ public class InvitationServiceImpl implements IInvitationService {
         }
 
         String frontendBase = appProperties.getFrontendUrl() != null
-                ? appProperties.getFrontendUrl().replaceAll("/+$", "")
+                ? org.springframework.util.StringUtils.trimTrailingCharacter(appProperties.getFrontendUrl(), '/')
                 : "https://pms-chi-self.vercel.app";
         String acceptUrl = frontendBase + "/notifications?tab=invite&invitation=" + invitation.getId();
         mailService.sendMailAsync(
@@ -277,7 +277,10 @@ public class InvitationServiceImpl implements IInvitationService {
         }
 
         Project project = invitation.getProject();
-        if (project != null && project.getStatus() == ProjectStatus.CLOSED) {
+        if (project == null) {
+            throw new ResourceNotFoundException("Dự án của lời mời không tồn tại");
+        }
+        if (project.getStatus() == ProjectStatus.CLOSED) {
             throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng, lời mời tham gia không còn hiệu lực");
         }
 
