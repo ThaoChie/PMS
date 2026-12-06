@@ -35,6 +35,7 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
   const [hasEnoughData, setHasEnoughData] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [chartMode, setChartMode] = useState<'burndown' | 'burnup'>('burndown');
 
   useEffect(() => {
     const handleIssuesChanged = (e: Event) => {
@@ -159,20 +160,50 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
         ))}
       </div>
 
-      {/* Burndown chart */}
+      {/* Burndown / Burnup chart */}
       <div className="border border-[#E5E5E7] rounded-xl p-6 bg-white">
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div>
-            <h3 className="text-sm font-semibold text-[#1A1A1A]">Biểu đồ tiến độ (Burn-down chart)</h3>
+            <h3 className="text-sm font-semibold text-[#1A1A1A]">
+              {chartMode === 'burndown'
+                ? 'Biểu đồ tiến độ (Burn-down chart)'
+                : 'Biểu đồ tiến độ (Burn-up chart)'}
+            </h3>
             <p className="text-xs text-[#6B6B70] mt-0.5">
               Dựng từ lịch sử chuyển trạng thái thực tế ({metric === 'hours' ? 'Đơn vị: giờ' : 'Đơn vị: số lượng công việc'})
             </p>
           </div>
-          {isAtRisk && (
-            <span className="text-xs px-2.5 py-1 rounded bg-[#E53E3E]/10 text-[#E53E3E] font-medium">
-              Chậm hơn đường lý tưởng
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center border border-[#E5E5E7] rounded-lg p-0.5 text-xs bg-[#F9F9FB]">
+              <button
+                type="button"
+                onClick={() => setChartMode('burndown')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  chartMode === 'burndown'
+                    ? 'bg-white font-medium text-[#1A1A1A] shadow-xs'
+                    : 'text-[#6B6B70] hover:text-[#1A1A1A]'
+                }`}
+              >
+                Burn-down
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('burnup')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  chartMode === 'burnup'
+                    ? 'bg-white font-medium text-[#1A1A1A] shadow-xs'
+                    : 'text-[#6B6B70] hover:text-[#1A1A1A]'
+                }`}
+              >
+                Burn-up
+              </button>
+            </div>
+            {isAtRisk && (
+              <span className="text-xs px-2.5 py-1 rounded bg-[#E53E3E]/10 text-[#E53E3E] font-medium">
+                Chậm hơn đường lý tưởng
+              </span>
+            )}
+          </div>
         </div>
 
         <ResponsiveContainer width="100%" height={300}>
@@ -182,33 +213,59 @@ export const ProgressTab: React.FC<ProgressTabProps> = ({ from, to, metric = 'is
             <YAxis tick={{ fontSize: 10, fill: '#9B9B9F' }} axisLine={false} tickLine={false} />
             <Tooltip content={<CustomTooltip />} />
             <Legend wrapperStyle={{ fontSize: 11, color: '#6B6B70' }} />
-            <Line
-              type="monotone"
-              dataKey="ideal"
-              name="Lý tưởng (Ideal)"
-              stroke="#D1D1D3"
-              strokeDasharray="4 2"
-              dot={false}
-              strokeWidth={1.5}
-            />
-            <Line
-              type="monotone"
-              dataKey="remaining"
-              name="Còn lại (Remaining)"
-              stroke={isAtRisk ? '#E53E3E' : '#1A1A1A'}
-              dot={false}
-              strokeWidth={2}
-              connectNulls={false}
-            />
-            <Line
-              type="monotone"
-              dataKey="completed"
-              name="Đã hoàn thành"
-              stroke="#6B6B70"
-              dot={false}
-              strokeWidth={1.5}
-              connectNulls={false}
-            />
+            {chartMode === 'burndown' ? (
+              <>
+                <Line
+                  type="monotone"
+                  dataKey="ideal"
+                  name="Lý tưởng (Ideal)"
+                  stroke="#D1D1D3"
+                  strokeDasharray="4 2"
+                  dot={false}
+                  strokeWidth={1.5}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="remaining"
+                  name="Còn lại (Remaining)"
+                  stroke={isAtRisk ? '#E53E3E' : '#1A1A1A'}
+                  dot={false}
+                  strokeWidth={2}
+                  connectNulls={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="completed"
+                  name="Đã hoàn thành"
+                  stroke="#6B6B70"
+                  dot={false}
+                  strokeWidth={1.5}
+                  connectNulls={false}
+                />
+              </>
+            ) : (
+              <>
+                <Line
+                  type="monotone"
+                  dataKey="totalScope"
+                  name="Tổng phạm vi (Scope)"
+                  stroke="#9B9B9F"
+                  strokeDasharray="4 2"
+                  dot={false}
+                  strokeWidth={1.5}
+                  connectNulls={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="completed"
+                  name="Đã hoàn thành (Completed)"
+                  stroke="#16A34A"
+                  dot={false}
+                  strokeWidth={2}
+                  connectNulls={false}
+                />
+              </>
+            )}
           </LineChart>
         </ResponsiveContainer>
       </div>

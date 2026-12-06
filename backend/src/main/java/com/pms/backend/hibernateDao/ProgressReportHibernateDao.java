@@ -19,10 +19,10 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
 
     public ProgressReportResponse generateProgressReport(Long projectId, LocalDate from, LocalDate to, String metric) {
         if (from == null) {
-            from = LocalDate.now().minusDays(30);
+            from = com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
         }
         if (to == null) {
-            to = LocalDate.now();
+            to = com.pms.backend.util.VnTimeUtils.todayVn();
         }
         if (from.isAfter(to)) {
             LocalDate tmp = from;
@@ -33,7 +33,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             metric = "issues";
         }
 
-        LocalDateTime endOfTo = to.atTime(LocalTime.MAX);
+        LocalDateTime endOfTo = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
 
         // Query active (non-deleted) issues in project created on or before endOfTo
         CriteriaBuilder cb = em().getCriteriaBuilder();
@@ -88,7 +88,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             if (issue.getDeletedAt() != null) {
                 continue;
             }
-            LocalDate createdDate = issue.getCreatedAt() != null ? issue.getCreatedAt().toLocalDate() : from;
+            LocalDate createdDate = issue.getCreatedAt() != null ? com.pms.backend.util.VnTimeUtils.toVnLocalDate(issue.getCreatedAt()) : from;
             if (!createdDate.isAfter(from)) {
                 double weight = useHours
                         ? (issue.getOriginalEstimateMin() != null && issue.getOriginalEstimateMin() > 0
@@ -119,7 +119,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
         LocalDate cur = from;
         int dayIndex = 0;
         while (!cur.isAfter(to)) {
-            LocalDateTime endOfDay = cur.atTime(LocalTime.MAX);
+            LocalDateTime endOfDay = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(cur);
             double dayTotalScope = 0;
             double dayCompleted = 0;
             double dayRemaining = 0;
@@ -129,7 +129,7 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
                     continue;
                 }
                 // Must be created on or before this day
-                LocalDate createdDate = issue.getCreatedAt() != null ? issue.getCreatedAt().toLocalDate() : from;
+                LocalDate createdDate = issue.getCreatedAt() != null ? com.pms.backend.util.VnTimeUtils.toVnLocalDate(issue.getCreatedAt()) : from;
                 if (createdDate.isAfter(cur)) {
                     continue;
                 }
@@ -162,8 +162,8 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
                     dayCompleted += weight;
                 } else {
                     double remWeight = weight;
-                    if (useHours && issue.getRemainingEstimateMin() != null && issue.getRemainingEstimateMin() > 0) {
-                        remWeight = issue.getRemainingEstimateMin() / 60.0;
+                    if (useHours && issue.getRemainingEstimateMin() != null) {
+                        remWeight = Math.max(0.0, issue.getRemainingEstimateMin() / 60.0);
                     }
                     dayRemaining += remWeight;
                 }
@@ -173,18 +173,20 @@ public class ProgressReportHibernateDao extends BaseHibernateDao {
             double idealFraction = (totalDays > 1) ? ((double) (totalDays - 1 - dayIndex) / (totalDays - 1)) : 0;
             double ideal = Math.max(0, initialTotalScope * idealFraction);
 
-            int roundedRemaining = (int) Math.round(dayRemaining);
-            int roundedCompleted = (int) Math.round(dayCompleted);
-            int roundedIdeal = (int) Math.round(ideal);
+            double roundedRemaining = Math.round(dayRemaining * 100.0) / 100.0;
+            double roundedCompleted = Math.round(dayCompleted * 100.0) / 100.0;
+            double roundedIdeal = Math.round(ideal * 100.0) / 100.0;
+            double roundedScope = Math.round(dayTotalScope * 100.0) / 100.0;
 
             ProgressPointDto point = new ProgressPointDto(cur.format(fmt), roundedRemaining, roundedCompleted, roundedIdeal);
             point.setDate(cur.toString());
+            point.setTotalScope(roundedScope);
             series.add(point);
 
             latestRemaining = roundedRemaining;
             latestCompleted = roundedCompleted;
-            latestTotalScope = Math.round(dayTotalScope);
-            if (cur.equals(LocalDate.now()) || cur.equals(to)) {
+            latestTotalScope = roundedScope;
+            if (cur.equals(com.pms.backend.util.VnTimeUtils.todayVn()) || cur.equals(to)) {
                 atRisk = (roundedRemaining > roundedIdeal);
             }
 

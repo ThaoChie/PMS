@@ -58,7 +58,15 @@ export default function SubtaskSection({
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res?.data) ? res.data : [];
-        setRequiredCustomFields(list.filter((cf) => cf.required));
+        const reqFields = list.filter((cf) => cf.required);
+        setRequiredCustomFields(reqFields);
+        const defaults: Record<string, string> = {};
+        reqFields.forEach((cf) => {
+          if (cf.defaultValue) {
+            defaults[cf.fieldKey] = cf.defaultValue;
+          }
+        });
+        setCustomFieldValues(defaults);
       })
       .catch(() => {
         if (active) setRequiredCustomFields([]);
@@ -113,7 +121,11 @@ export default function SubtaskSection({
       setSummary('');
       setAssigneeId('');
       setDueDate('');
-      setCustomFieldValues({});
+      const resetDefaults: Record<string, string> = {};
+      requiredCustomFields.forEach((cf) => {
+        if (cf.defaultValue) resetDefaults[cf.fieldKey] = cf.defaultValue;
+      });
+      setCustomFieldValues(resetDefaults);
       setIsAdding(false);
       onSubtaskCreated?.();
     } catch (err: any) {
@@ -255,7 +267,11 @@ export default function SubtaskSection({
                 setSummary('');
                 setAssigneeId('');
                 setDueDate('');
-                setCustomFieldValues({});
+                const resetDefaults: Record<string, string> = {};
+      requiredCustomFields.forEach((cf) => {
+        if (cf.defaultValue) resetDefaults[cf.fieldKey] = cf.defaultValue;
+      });
+      setCustomFieldValues(resetDefaults);
                 setError(null);
               }}
               className="px-2.5 py-1 text-xs text-[#6B6B70] hover:text-[#1A1A1A] rounded-md hover:bg-[#F0F0F1] transition-colors"

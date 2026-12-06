@@ -19,8 +19,15 @@ export const CreateApprovalModal: React.FC<ModalProps> = ({
   onSuccess,
 }) => {
   const { createRequest, isSubmitting } = useApprovalStore();
+  const activeProjects = projects.filter(
+    (p) => p.status !== 'Closed' && (p as any).status !== 'CLOSED'
+  );
+  const initialProjectId =
+    defaultProjectId && activeProjects.some((p) => Number(p.id) === Number(defaultProjectId))
+      ? defaultProjectId
+      : Number(activeProjects[0]?.id || 0);
 
-  const [projectId, setProjectId] = useState<number>(defaultProjectId || (projects[0]?.id as unknown as number) || 1);
+  const [projectId, setProjectId] = useState<number>(initialProjectId);
   const [type, setType] = useState<ApprovalRequestType>('PROJECT_CLOSE');
   const [reason, setReason] = useState('');
   const [payloadText, setPayloadText] = useState('');
@@ -29,6 +36,11 @@ export const CreateApprovalModal: React.FC<ModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
+
+    if (!projectId) {
+      setErrorMessage('Không có dự án đang hoạt động để gửi yêu cầu');
+      return;
+    }
 
     if (!reason.trim()) {
       setErrorMessage('Lý do yêu cầu phê duyệt không được để trống');
@@ -97,15 +109,19 @@ export const CreateApprovalModal: React.FC<ModalProps> = ({
             <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">Dự án áp dụng</label>
             <select
               data-testid="select-approval-project"
-              value={projectId}
+              value={projectId || ''}
               onChange={(e) => setProjectId(Number(e.target.value))}
               className="w-full text-xs px-3 py-2 border border-[#E5E5E7] rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-black"
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.key})
-                </option>
-              ))}
+              {activeProjects.length === 0 ? (
+                <option value="">Không có dự án đang hoạt động</option>
+              ) : (
+                activeProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.key})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 

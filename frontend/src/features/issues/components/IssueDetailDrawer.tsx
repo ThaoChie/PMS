@@ -466,6 +466,17 @@ export default function IssueDetailDrawer({
             .filter(Boolean)
         )
       );
+      const changedCustomFields: Record<string, string> = {};
+      if (issue.customFields && issue.customFields.length > 0) {
+        issue.customFields.forEach((cf) => {
+          const oldVal = (cf.value ?? '').trim();
+          const newVal = (editCustomFields[cf.fieldKey] ?? '').trim();
+          if (newVal !== oldVal) {
+            changedCustomFields[cf.fieldKey] = newVal;
+          }
+        });
+      }
+
       const payload: any = {
         summary: editForm.summary.trim(),
         description: editForm.description || '',
@@ -478,7 +489,7 @@ export default function IssueDetailDrawer({
         environment: editForm.environment ? editForm.environment.trim() : null,
         estimates: editForm.estimates ? editForm.estimates.trim() : '',
         labels: parsedLabels,
-        ...(issue.customFields && issue.customFields.length > 0 ? { customFields: editCustomFields } : {}),
+        ...(Object.keys(changedCustomFields).length > 0 ? { customFields: changedCustomFields } : {}),
         version: issue.version,
       };
 

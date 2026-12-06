@@ -355,7 +355,7 @@ export default function AttributesPanel({
         return (
           <AttrRow key={cf.fieldKey} label={fieldName} required={cf.required}>
             {isEditing && canEdit && onUpdateField ? (
-              cf.type === 'DROPDOWN' ? (
+              cf.type === 'DROPDOWN' || (cf.type as string) === 'SELECT' ? (
                 <select
                   autoFocus
                   defaultValue={cf.value || ''}

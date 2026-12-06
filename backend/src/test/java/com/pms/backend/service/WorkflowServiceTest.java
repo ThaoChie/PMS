@@ -1212,8 +1212,20 @@ public class WorkflowServiceTest {
 
         when(projectSecurity.isPmOrAdmin(1L)).thenReturn(true);
         when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
-        Issue approved = workflowService.approveIssue("TEST-60", "Looks great", true, pmUser);
+        // BUG-215: /approve without required field resolution must fail
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.approveIssue("TEST-60", "Looks great", true, pmUser));
+        Issue approved = workflowService.approveIssue("TEST-60", Map.of("resolution", "Done"), "Looks great", true, pmUser);
         assertEquals(done, approved.getStatus());
+        assertEquals("Done", approved.getResolution());
+
+        // BUG-215: /reject without REJECT transition must fail with INVALID_TRANSITION
+        issue.setStatus(pending);
+        when(transitionRepository.findByFromStatusId(30L)).thenReturn(List.of(approveT));
+        com.pms.backend.exception.BusinessException rejectEx = assertThrows(
+                com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.rejectIssue("TEST-60", "No reject transition", false, pmUser));
+        assertEquals(com.pms.backend.enu.ErrorCode.INVALID_TRANSITION, rejectEx.getErrorCode());
 
         // executeTransition: missing required field, then valid with resolution
         issue.setStatus(pending);

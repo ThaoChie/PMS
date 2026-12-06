@@ -7,6 +7,7 @@ import { findMatchingInviteNotificationIds } from '../utils/invitationStatus';
 
 interface NotificationState {
   notifications: Notification[];
+  filteredNotifications: Notification[];
   unreadCount: number;
   pendingInvitationsCount: number;
   isLoading: boolean;
@@ -38,13 +39,14 @@ export function normalizeNotification(raw: any): Notification {
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
   notifications: [],
+  filteredNotifications: [],
   unreadCount: 0,
   pendingInvitationsCount: 0,
   isLoading: false,
 
   fetchNotifications: async (group?: string, unread?: boolean) => {
     if (!getAuthToken()) {
-      set({ notifications: [], unreadCount: 0, isLoading: false });
+      set({ notifications: [], filteredNotifications: [], unreadCount: 0, isLoading: false });
       return;
     }
     set({ isLoading: true });
@@ -52,12 +54,19 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const res = await notificationService.getNotifications({ group, unread, page: 1, size: 50 });
       const items = res?.data?.content || (res?.data as any) || [];
       const list = (Array.isArray(items) ? items : []).map(normalizeNotification);
-      set({
-        notifications: list,
-        // Đếm từ danh sách chỉ đúng khi không lọc; khi lọc theo nhóm thì giữ số đếm của máy chủ
-        ...(group || unread ? {} : { unreadCount: list.filter((n) => !n.isRead).length }),
-        isLoading: false,
-      });
+      if (group || unread) {
+        set({
+          filteredNotifications: list,
+          isLoading: false,
+        });
+      } else {
+        set({
+          notifications: list,
+          filteredNotifications: list,
+          isLoading: false,
+        });
+        await get().fetchUnreadCount();
+      }
     } catch {
       set({ isLoading: false });
     }
@@ -107,18 +116,24 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   },
 
   markAsRead: async (id: string) => {
-    const existing = get().notifications.find((n) => n.id === id);
+    const existing = get().notifications.find((n) => n.id === id)
+      || get().filteredNotifications.find((n) => n.id === id);
     if (existing?.isRead) {
       return;
     }
     set((state) => {
-      const target = state.notifications.find((n) => n.id === id);
+      const target = state.notifications.find((n) => n.id === id)
+        || state.filteredNotifications.find((n) => n.id === id);
       const shouldDecrement = target ? !target.isRead : true;
       const updated = state.notifications.map((n) =>
         n.id === id ? { ...n, isRead: true } : n,
       );
+      const updatedFiltered = state.filteredNotifications.map((n) =>
+        n.id === id ? { ...n, isRead: true } : n,
+      );
       return {
         notifications: updated,
+        filteredNotifications: updatedFiltered,
         unreadCount: shouldDecrement ? Math.max(0, state.unreadCount - 1) : state.unreadCount,
       };
     });
@@ -132,6 +147,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   markAllAsRead: async () => {
     set((state) => ({
       notifications: state.notifications.map((n) => ({ ...n, isRead: true })),
+      filteredNotifications: state.filteredNotifications.map((n) => ({ ...n, isRead: true })),
       unreadCount: 0,
     }));
     try {
@@ -146,6 +162,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const updated = [notification, ...state.notifications];
       return {
         notifications: updated,
+        filteredNotifications: [notification, ...state.filteredNotifications],
         unreadCount: state.unreadCount + (notification.isRead ? 0 : 1),
       };
     }),

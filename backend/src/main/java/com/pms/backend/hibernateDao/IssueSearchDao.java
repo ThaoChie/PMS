@@ -192,18 +192,22 @@ public class IssueSearchDao {
 
         // Created date range
         if (request.getFromDate() != null) {
-            predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), request.getFromDate().atStartOfDay()));
+            predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"),
+                    com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(request.getFromDate())));
         }
         if (request.getToDate() != null) {
-            predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), request.getToDate().atTime(LocalTime.MAX)));
+            predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"),
+                    com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(request.getToDate())));
         }
 
         // Updated date range
         if (request.getUpdatedFromDate() != null) {
-            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedAt"), request.getUpdatedFromDate().atStartOfDay()));
+            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedAt"),
+                    com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(request.getUpdatedFromDate())));
         }
         if (request.getUpdatedToDate() != null) {
-            predicates.add(cb.lessThanOrEqualTo(root.get("updatedAt"), request.getUpdatedToDate().atTime(LocalTime.MAX)));
+            predicates.add(cb.lessThanOrEqualTo(root.get("updatedAt"),
+                    com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(request.getUpdatedToDate())));
         }
 
         // Quick filter

@@ -230,9 +230,10 @@ public class IssueController {
             @PathVariable String issueKey,
             @RequestBody(required = false) TransitionRequest request
     ) {
+        java.util.Map<String, Object> fields = request != null ? request.getFields() : null;
         String comment = request != null ? request.getComment() : null;
         Boolean sendEmail = request != null ? request.getSendEmail() : null;
-        Issue updated = workflowService.approveIssue(issueKey, comment, sendEmail, getCurrentUser());
+        Issue updated = workflowService.approveIssue(issueKey, fields, comment, sendEmail, getCurrentUser());
         return ApiResponse.success(IssueResponse.from(updated));
     }
 

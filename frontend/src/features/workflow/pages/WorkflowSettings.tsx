@@ -88,8 +88,9 @@ function Arrow({
 }
 
 export default function WorkflowSettings() {
-  const { currentProject, myProjectRole } = useProjectStore();
+  const { currentProject, myProjectRole, isLoading: projectLoading } = useProjectStore();
   const { user, role: globalRole } = useAuthStore();
+  const isResolvingContext = !currentProject || projectLoading;
 
   const { isReadOnly, isProjectClosed, isPmOrAdmin, effectiveRole } = computeWorkflowPermissions(
     currentProject,
@@ -102,6 +103,7 @@ export default function WorkflowSettings() {
   const [transitions, setTransitions] = useState<WorkflowTransition[]>([]);
   const [selectedTransition, setSelectedTransition] = useState<WorkflowTransition | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -130,6 +132,7 @@ export default function WorkflowSettings() {
   const loadWorkflow = useCallback(async (preserveErrorMessage = false) => {
     if (!currentProject) return;
     setLoading(true);
+    setLoadFailed(false);
     if (!preserveErrorMessage) {
       setErrorMessage(null);
     }
@@ -181,9 +184,9 @@ export default function WorkflowSettings() {
       if (!preserveErrorMessage) {
         setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể tải quy trình');
       }
-      // If error or network problem, still provide default workflow so the screen is not empty
-      setStatuses(DEFAULT_WORKFLOW_STATUSES);
-      setTransitions(DEFAULT_WORKFLOW_TRANSITIONS);
+      setLoadFailed(true);
+      setStatuses([]);
+      setTransitions([]);
     } finally {
       setLoading(false);
     }
@@ -199,6 +202,35 @@ export default function WorkflowSettings() {
     loadWorkflow();
   }, [loadWorkflow]);
 
+  function isApprovalStatusName(name?: string): boolean {
+    const lower = (name || '').trim().toLowerCase();
+    return (
+      lower === 'pending approval' ||
+      lower === 'chờ xác nhận' ||
+      lower.includes('approval') ||
+      lower.includes('chờ duyệt') ||
+      lower.includes('phê duyệt')
+    );
+  }
+
+  function resolveApprovalType(
+    t: { from?: string; to?: string; type?: string; _approvalType?: string },
+  ): 'APPROVE' | 'REJECT' {
+    if (t.type === 'REJECT' || t._approvalType === 'REJECT') return 'REJECT';
+    if (t.type === 'APPROVE' || t._approvalType === 'APPROVE') return 'APPROVE';
+    const fromName = (t.from || '').trim().toLowerCase();
+    const toName = (t.to || '').trim().toLowerCase();
+    const fromStatusObj = statuses.find((s) => s.name.trim().toLowerCase() === fromName);
+    const toStatusObj = statuses.find((s) => s.name.trim().toLowerCase() === toName);
+    if (isApprovalStatusName(fromName) && toStatusObj && toStatusObj.category !== 'DONE') {
+      return 'REJECT';
+    }
+    if (fromStatusObj && toStatusObj && toStatusObj.position < fromStatusObj.position && toStatusObj.category !== 'DONE') {
+      return 'REJECT';
+    }
+    return 'APPROVE';
+  }
+
   function handleSaveTransition(requiresField?: string, isApprovalStep?: boolean) {
     if (isReadOnly) return;
     const activeTrans = currentSelectedTransition || selectedTransition;
@@ -213,12 +245,15 @@ export default function WorkflowSettings() {
            t.from.trim().toLowerCase() === activeTrans.from.trim().toLowerCase() &&
            t.to.trim().toLowerCase() === activeTrans.to.trim().toLowerCase());
         if (!matches) return t;
+        const rememberedApprovalType =
+          t.type === 'REJECT' || t.type === 'APPROVE' ? t.type : (t as any)._approvalType;
         return {
           ...t,
           requiresField: cleanField,
           requiredFields: cleanField,
           isApprovalStep: approval,
-          type: approval ? (t.type === 'REJECT' ? 'REJECT' : 'APPROVE') : 'NORMAL',
+          _approvalType: rememberedApprovalType,
+          type: approval ? resolveApprovalType(t as any) : 'NORMAL',
         };
       })
     );
@@ -277,15 +312,15 @@ export default function WorkflowSettings() {
     const fromClean = from.trim();
     const toClean = to.trim();
     if (allowed) {
-      // Add transition
-      const isApproval = toClean.toLowerCase() === 'done' || fromClean.toLowerCase() === 'pending approval';
+      // Add transition: only auto-flag approval when originating from an approval column (EN or VI)
+      const isApproval = isApprovalStatusName(fromClean);
       const newTrans: WorkflowTransition = {
         id: `trans_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         from: fromClean as IssueStatus,
         to: toClean as IssueStatus,
         name: `Chuyển sang ${toClean}`,
         isApprovalStep: isApproval,
-        type: isApproval ? 'APPROVE' : 'NORMAL',
+        type: isApproval ? resolveApprovalType({ from: fromClean, to: toClean }) : 'NORMAL',
       };
       setTransitions((prev) => [...prev, newTrans]);
     } else {
@@ -312,10 +347,13 @@ export default function WorkflowSettings() {
       prev.map((t) => {
         if (t.from && t.to && t.from.trim().toLowerCase() === fromClean && t.to.trim().toLowerCase() === toClean) {
           const nextApproval = !t.isApprovalStep;
+          const rememberedApprovalType =
+            t.type === 'REJECT' || t.type === 'APPROVE' ? t.type : (t as any)._approvalType;
           return {
             ...t,
             isApprovalStep: nextApproval,
-            type: nextApproval ? (t.type === 'REJECT' ? 'REJECT' : 'APPROVE') : 'NORMAL',
+            _approvalType: rememberedApprovalType,
+            type: nextApproval ? resolveApprovalType(t as any) : 'NORMAL',
           };
         }
         return t;
@@ -330,10 +368,13 @@ export default function WorkflowSettings() {
         prev.to.trim().toLowerCase() === toClean
       ) {
         const nextApproval = !prev.isApprovalStep;
+        const rememberedApprovalType =
+          prev.type === 'REJECT' || prev.type === 'APPROVE' ? prev.type : (prev as any)._approvalType;
         return {
           ...prev,
           isApprovalStep: nextApproval,
-          type: nextApproval ? (prev.type === 'REJECT' ? 'REJECT' : 'APPROVE') : 'NORMAL',
+          _approvalType: rememberedApprovalType,
+          type: nextApproval ? resolveApprovalType(prev as any) : 'NORMAL',
         };
       }
       return prev;
@@ -394,7 +435,7 @@ export default function WorkflowSettings() {
           requiresField: cleanField,
           requiredFields: cleanField,
           isApprovalStep: approval,
-          type: approval ? (t.type === 'REJECT' ? 'REJECT' : 'APPROVE') : 'NORMAL',
+          type: approval ? resolveApprovalType(t as any) : 'NORMAL',
         });
       }
 
@@ -424,6 +465,14 @@ export default function WorkflowSettings() {
     () => computeTransitionGeometries(statuses, transitions, getNodeX),
     [statuses, transitions, getNodeX]
   );
+
+  if (isResolvingContext) {
+    return (
+      <div className="h-full flex items-center justify-center bg-[#FAFAFA] p-8">
+        <div className="text-xs text-[#6B6B70]">Đang tải thông tin dự án và quy trình làm việc…</div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full overflow-y-auto bg-[#FAFAFA]">
@@ -455,7 +504,7 @@ export default function WorkflowSettings() {
             <button
               id="btn-save-workflow"
               type="button"
-              disabled={isReadOnly || saving}
+              disabled={isReadOnly || saving || loadFailed}
               onClick={handleSaveWorkflow}
               title={
                 isProjectClosed
@@ -538,6 +587,23 @@ export default function WorkflowSettings() {
           </div>
         )}
 
+        {loadFailed ? (
+          <div className="border border-red-200 bg-red-50/70 rounded-xl p-8 text-center space-y-3">
+            <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
+            <h3 className="text-sm font-semibold text-red-900">Không thể tải cấu hình quy trình</h3>
+            <p className="text-xs text-red-700 max-w-md mx-auto">
+              {errorMessage || 'Đã xảy ra lỗi khi tải quy trình làm việc từ máy chủ. Vui lòng thử lại để tránh ghi đè dữ liệu.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => loadWorkflow()}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1A1A1A] text-white hover:bg-black transition-colors"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : (
+        <>
         {/* Main Grid: Visual Canvas & Transition Editor */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Visual editor */}
@@ -870,6 +936,8 @@ export default function WorkflowSettings() {
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

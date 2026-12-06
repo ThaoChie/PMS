@@ -70,10 +70,10 @@ public class WorkflowServiceImpl implements IWorkflowService {
         List<WorkflowStatus> statuses = statusRepository.findByProjectIdOrderByPositionAsc(projectId);
         List<WorkflowTransition> transitions = transitionRepository.findByProjectId(projectId);
 
-        // Auto-seed default workflow if project has no statuses yet
+        // Auto-seed default workflow if project has no statuses yet (never write to DB for CLOSED projects on GET)
         if (statuses.isEmpty() && defaultWorkflowSeeder != null) {
             Project project = projectRepository.findById(projectId).orElse(null);
-            if (project != null) {
+            if (project != null && project.getStatus() != ProjectStatus.CLOSED) {
                 defaultWorkflowSeeder.seedDefaultWorkflow(project);
                 statuses = statusRepository.findByProjectIdOrderByPositionAsc(projectId);
                 transitions = transitionRepository.findByProjectId(projectId);
@@ -307,8 +307,9 @@ public class WorkflowServiceImpl implements IWorkflowService {
             statusMapById.put(status.getId(), status);
         }
 
-        // Save transitions
+        // Save transitions (reject self-loops and duplicate (from, to) pairs with 400 Bad Request)
         List<WorkflowTransition> savedTransitions = new ArrayList<>();
+        Set<String> seenPairs = new HashSet<>();
         if (request.getTransitions() != null) {
             for (WorkflowTransitionDto tDto : request.getTransitions()) {
                 WorkflowStatus from = null;
@@ -321,6 +322,13 @@ public class WorkflowServiceImpl implements IWorkflowService {
                 if (to == null && tDto.getTo() != null) to = statusMapByName.get(tDto.getTo().trim().toLowerCase());
 
                 if (from != null && to != null) {
+                    if (Objects.equals(from.getId(), to.getId()) || from.getName().equalsIgnoreCase(to.getName())) {
+                        throw new ValidationException("Cannot create a self-loop transition from '" + from.getName() + "' to itself");
+                    }
+                    String pairKey = from.getName().trim().toLowerCase() + "->" + to.getName().trim().toLowerCase();
+                    if (!seenPairs.add(pairKey)) {
+                        throw new ValidationException("Duplicate transition from '" + from.getName() + "' to '" + to.getName() + "'");
+                    }
                     WorkflowTransition transition = new WorkflowTransition();
                     transition.setProject(project);
                     transition.setFromStatus(from);
@@ -429,34 +437,7 @@ public class WorkflowServiceImpl implements IWorkflowService {
             }
         }
 
-        // Validate required fields
-        if (transition.getRequiredFields() != null && !transition.getRequiredFields().isBlank()) {
-            String[] reqFields = transition.getRequiredFields().split(",");
-            for (String f : reqFields) {
-                String fieldName = f.trim();
-                if (fieldName.isEmpty()) continue;
-
-                // Case-insensitive lookup in fields map
-                Object val = null;
-                if (fields != null) {
-                    for (Map.Entry<String, Object> entry : fields.entrySet()) {
-                        if (entry.getKey() != null && entry.getKey().trim().equalsIgnoreCase(fieldName)) {
-                            val = entry.getValue();
-                            break;
-                        }
-                    }
-                }
-
-                if (val == null || val.toString().trim().isEmpty()) {
-                    throw new BusinessException(ErrorCode.REQUIRED_FIELD_MISSING, "Required field is missing: " + fieldName);
-                }
-
-                // If field is resolution, update issue resolution
-                if (fieldName.equalsIgnoreCase("resolution")) {
-                    issue.setResolution(val.toString().trim());
-                }
-            }
-        }
+        validateAndApplyRequiredFields(transition, issue, fields);
 
         WorkflowStatus fromStatus = issue.getStatus();
         WorkflowStatus toStatus = transition.getToStatus();
@@ -574,13 +555,26 @@ public class WorkflowServiceImpl implements IWorkflowService {
                             currentUser
                     );
                 }
-            } else if (watcherService != null) {
-                List<User> watcherRecipients = new ArrayList<>(watcherService.getWatchers(savedIssue.getId()));
-                watcherRecipients.removeIf(u -> u == null || u.getId().equals(currentUser.getId()));
-                if (!watcherRecipients.isEmpty()) {
+            } else {
+                Map<Long, User> recipientMap = new LinkedHashMap<>();
+                if (watcherService != null) {
+                    for (User w : watcherService.getWatchers(savedIssue.getId())) {
+                        if (w != null && w.getId() != null) {
+                            recipientMap.put(w.getId(), w);
+                        }
+                    }
+                }
+                if (savedIssue.getAssignee() != null && savedIssue.getAssignee().getId() != null) {
+                    recipientMap.putIfAbsent(savedIssue.getAssignee().getId(), savedIssue.getAssignee());
+                }
+                if (savedIssue.getReporter() != null && savedIssue.getReporter().getId() != null) {
+                    recipientMap.putIfAbsent(savedIssue.getReporter().getId(), savedIssue.getReporter());
+                }
+                recipientMap.remove(currentUser.getId());
+                if (!recipientMap.isEmpty()) {
                     notificationService.notify(
                             NotificationType.STATUS_CHANGED,
-                            watcherRecipients,
+                            new ArrayList<>(recipientMap.values()),
                             "Công việc cập nhật trạng thái: " + savedIssue.getIssueKey(),
                             currentUser.getFullName() + " đã chuyển trạng thái " + savedIssue.getIssueKey() + " (" + savedIssue.getSummary() + ") sang '" + toStatus.getName() + "'",
                             "/projects/" + savedIssue.getProject().getProjectKey() + "/issues/" + savedIssue.getIssueKey(),
@@ -613,8 +607,38 @@ public class WorkflowServiceImpl implements IWorkflowService {
         return executeTransition(issueKey, transitionId, fields, comment, false, currentUser);
     }
 
+    private void validateAndApplyRequiredFields(WorkflowTransition transition, Issue issue, Map<String, Object> fields) {
+        if (transition.getRequiredFields() == null || transition.getRequiredFields().isBlank()) {
+            return;
+        }
+        String[] reqFields = transition.getRequiredFields().split(",");
+        for (String f : reqFields) {
+            String fieldName = f.trim();
+            if (fieldName.isEmpty()) continue;
+
+            Object val = null;
+            if (fields != null) {
+                for (Map.Entry<String, Object> entry : fields.entrySet()) {
+                    if (entry.getKey() != null && entry.getKey().trim().equalsIgnoreCase(fieldName)) {
+                        val = entry.getValue();
+                        break;
+                    }
+                }
+            }
+
+            if (val == null || val.toString().trim().isEmpty()) {
+                throw new BusinessException(ErrorCode.REQUIRED_FIELD_MISSING, "Required field is missing: " + fieldName);
+            }
+
+            if (fieldName.equalsIgnoreCase("resolution")) {
+                issue.setResolution(val.toString().trim());
+            }
+        }
+    }
+
+    @Override
     @Transactional
-    public Issue approveIssue(String issueKey, String comment, Boolean sendEmail, User currentUser) {
+    public Issue approveIssue(String issueKey, Map<String, Object> fields, String comment, Boolean sendEmail, User currentUser) {
         Issue issue = issueRepository.findByIssueKeyAndDeletedAtIsNull(issueKey)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found"));
 
@@ -640,6 +664,8 @@ public class WorkflowServiceImpl implements IWorkflowService {
                         ErrorCode.INVALID_TRANSITION,
                         "Không có luồng phê duyệt hợp lệ từ trạng thái '" + issue.getStatus().getName() + "' sang trạng thái hoàn thành"
                 ));
+
+        validateAndApplyRequiredFields(approveTrans, issue, fields);
 
         WorkflowStatus doneStatus = approveTrans.getToStatus();
 
@@ -689,8 +715,14 @@ public class WorkflowServiceImpl implements IWorkflowService {
 
     @Override
     @Transactional
+    public Issue approveIssue(String issueKey, String comment, Boolean sendEmail, User currentUser) {
+        return approveIssue(issueKey, null, comment, sendEmail, currentUser);
+    }
+
+    @Override
+    @Transactional
     public Issue approveIssue(String issueKey, String comment, User currentUser) {
-        return approveIssue(issueKey, comment, false, currentUser);
+        return approveIssue(issueKey, null, comment, false, currentUser);
     }
 
     @Transactional
@@ -708,18 +740,21 @@ public class WorkflowServiceImpl implements IWorkflowService {
 
         projectSecurity.assertProjectWritable(issue.getProject());
 
-        // Find reject transition or IN_PROGRESS status
+        if (issue.getStatus() == null) {
+            throw new BusinessException(ErrorCode.INVALID_TRANSITION, "Issue has no current status");
+        }
+
+        // Must have an explicit REJECT transition from the current status
         List<WorkflowTransition> transitions = transitionRepository.findByFromStatusId(issue.getStatus().getId());
         WorkflowTransition rejectTrans = transitions.stream()
                 .filter(t -> t.getType() == TransitionType.REJECT)
                 .findFirst()
-                .orElse(null);
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVALID_TRANSITION,
+                        "Không có luồng từ chối (REJECT) hợp lệ từ trạng thái '" + issue.getStatus().getName() + "'"
+                ));
 
-        WorkflowStatus inProgressStatus = rejectTrans != null ? rejectTrans.getToStatus() :
-                statusRepository.findByProjectIdOrderByPositionAsc(issue.getProject().getId()).stream()
-                        .filter(s -> s.getCategory() == StatusCategory.IN_PROGRESS && !s.getName().equalsIgnoreCase("Pending Approval") && !s.getName().equalsIgnoreCase("Chờ xác nhận"))
-                        .findFirst()
-                        .orElse(issue.getStatus());
+        WorkflowStatus inProgressStatus = rejectTrans.getToStatus();
 
         WorkflowStatus fromStatus = issue.getStatus();
         issue.setStatus(inProgressStatus);

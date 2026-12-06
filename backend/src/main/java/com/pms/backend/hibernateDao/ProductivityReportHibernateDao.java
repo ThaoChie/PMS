@@ -44,10 +44,10 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         LocalDate to = filter.getTo();
 
         if (from == null) {
-            from = LocalDate.now().minusDays(30);
+            from = com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
         }
         if (to == null) {
-            to = LocalDate.now();
+            to = com.pms.backend.util.VnTimeUtils.todayVn();
         }
         if (from.isAfter(to)) {
             LocalDate tmp = from;
@@ -55,7 +55,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             to = tmp;
         }
 
-        LocalDateTime endOfTo = to.atTime(23, 59, 59);
+        LocalDateTime endOfTo = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
 
         // 1. Fetch project members
         CriteriaBuilder cb = em().getCriteriaBuilder();
@@ -108,8 +108,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         List<Predicate> issuePreds = new ArrayList<>();
         issuePreds.add(cb.equal(issueRoot.get("project").get("id"), projectId));
         issuePreds.add(cb.isNull(issueRoot.get("deletedAt")));
-        LocalDateTime startOfFrom = from.atStartOfDay();
-        LocalDateTime endOfToWithNanos = to.atTime(23, 59, 59, 999999999);
+        LocalDateTime startOfFrom = com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(from);
+        LocalDateTime endOfToWithNanos = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
         issuePreds.add(cb.between(issueRoot.get("createdAt"), startOfFrom, endOfToWithNanos));
 
         if (filter.getMemberIds() != null && !filter.getMemberIds().isEmpty()) {
@@ -201,7 +201,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         // Overdue filter if requested
         if (Boolean.TRUE.equals(filter.getOverdueOnly())) {
             List<Issue> overdueFiltered = new ArrayList<>();
-            LocalDate today = LocalDate.now();
+            LocalDate today = com.pms.backend.util.VnTimeUtils.todayVn();
             for (Issue issue : issues) {
                 if (isIssueOverdue(issue, firstDoneTimeByIssue.get(issue.getId()), today)) {
                     overdueFiltered.add(issue);
@@ -229,14 +229,25 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             } else {
                 wlPreds.add(cb.disjunction());
             }
+        } else if (filter.getRoles() != null && !filter.getRoles().isEmpty()) {
+            if (!userMap.isEmpty()) {
+                wlPreds.add(wlRoot.get("user").get("id").in(userMap.keySet()));
+            } else {
+                wlPreds.add(cb.disjunction());
+            }
         }
 
         worklogQuery.select(wlRoot).where(wlPreds.toArray(new Predicate[0]));
         List<Worklog> worklogs = em().createQuery(worklogQuery).getResultList();
+        boolean hasIssueLevelFilter = hasIssueLevelFilters(filter);
+        Set<Long> matchedIssueIds = issues.stream().map(Issue::getId).collect(Collectors.toSet());
 
         Map<Long, Integer> loggedMinutesByUser = new HashMap<>();
         int totalLoggedMinAll = 0;
         for (Worklog wl : worklogs) {
+            if (hasIssueLevelFilter && (wl.getIssue() == null || !matchedIssueIds.contains(wl.getIssue().getId()))) {
+                continue;
+            }
             int spent = (wl.getTimeSpentMin() != null) ? wl.getTimeSpentMin() : 0;
             totalLoggedMinAll += spent;
             if (wl.getUser() != null) {
@@ -285,7 +296,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         int unassignedBugsReopened = 0;
         List<Double> unassignedResolutionHours = new ArrayList<>();
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.pms.backend.util.VnTimeUtils.todayVn();
 
         for (Issue issue : issues) {
             totalAssignedAll++;
@@ -612,7 +623,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
 
         LocalDate from = overall.getFrom();
         LocalDate to = overall.getTo();
-        LocalDateTime endOfTo = to.atTime(23, 59, 59);
+        LocalDateTime endOfTo = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
 
         // Fetch issues for this user in project
         CriteriaBuilder cb = em().getCriteriaBuilder();
@@ -629,8 +640,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             issuePreds.add(cb.equal(issueRoot.get("assignee").get("id"), userId));
         }
         issuePreds.add(cb.isNull(issueRoot.get("deletedAt")));
-        LocalDateTime startOfFrom = from.atStartOfDay();
-        LocalDateTime endOfToWithNanos = to.atTime(23, 59, 59, 999999999);
+        LocalDateTime startOfFrom = com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(from);
+        LocalDateTime endOfToWithNanos = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
         issuePreds.add(cb.between(issueRoot.get("createdAt"), startOfFrom, endOfToWithNanos));
 
         if (filter.getIssueTypes() != null && !filter.getIssueTypes().isEmpty()) {
@@ -677,7 +688,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             }
         }
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.pms.backend.util.VnTimeUtils.todayVn();
         List<MemberProductivityIssueDto> issueDtos = new ArrayList<>();
         for (Issue is : memberIssues) {
             if (filter.getStatuses() != null && !filter.getStatuses().isEmpty()) {
@@ -786,15 +797,15 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
     }
 
     public List<Issue> fetchIssuesForExport(Long projectId, ProductivityFilterRequest filter) {
-        LocalDate from = filter.getFrom() != null ? filter.getFrom() : LocalDate.now().minusDays(30);
-        LocalDate to = filter.getTo() != null ? filter.getTo() : LocalDate.now();
+        LocalDate from = filter.getFrom() != null ? filter.getFrom() : com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
+        LocalDate to = filter.getTo() != null ? filter.getTo() : com.pms.backend.util.VnTimeUtils.todayVn();
         if (from.isAfter(to)) {
             LocalDate tmp = from;
             from = to;
             to = tmp;
         }
-        LocalDateTime startOfFrom = from.atStartOfDay();
-        LocalDateTime endOfTo = to.atTime(23, 59, 59, 999999999);
+        LocalDateTime startOfFrom = com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(from);
+        LocalDateTime endOfTo = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
 
         CriteriaBuilder cb = em().getCriteriaBuilder();
         CriteriaQuery<Issue> issueQuery = cb.createQuery(Issue.class);
@@ -819,6 +830,13 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             } else {
                 issuePreds.add(issueRoot.get("assignee").get("id").in(validUserIds));
             }
+        } else if (filter.getRoles() != null && !filter.getRoles().isEmpty()) {
+            Set<Long> roleUserIds = resolveRoleUserIds(projectId, filter.getRoles());
+            if (!roleUserIds.isEmpty()) {
+                issuePreds.add(issueRoot.get("assignee").get("id").in(roleUserIds));
+            } else {
+                issuePreds.add(cb.disjunction());
+            }
         }
         if (filter.getIssueTypes() != null && !filter.getIssueTypes().isEmpty()) {
             List<IssueType> typeEnums = new ArrayList<>();
@@ -842,8 +860,12 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         issueQuery.select(issueRoot).where(issuePreds.toArray(new Predicate[0]));
         List<Issue> rawIssues = em().createQuery(issueQuery).getResultList();
 
+        Map<Long, LocalDateTime> firstDoneTimeByIssue = Boolean.TRUE.equals(filter.getOverdueOnly())
+                ? fetchFirstDoneTimeByIssue(projectId)
+                : Collections.emptyMap();
+
         List<Issue> issues = new ArrayList<>();
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.pms.backend.util.VnTimeUtils.todayVn();
         for (Issue is : rawIssues) {
             if (filter.getStatuses() != null && !filter.getStatuses().isEmpty()) {
                 String sName = is.getStatus() != null ? is.getStatus().getName() : "";
@@ -854,7 +876,7 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
                 if (!matchStatus) continue;
             }
             if (Boolean.TRUE.equals(filter.getOverdueOnly())) {
-                boolean overdue = isIssueOverdue(is, null, today);
+                boolean overdue = isIssueOverdue(is, firstDoneTimeByIssue.get(is.getId()), today);
                 if (!overdue) continue;
             }
             issues.add(is);
@@ -863,8 +885,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
     }
 
     public List<Worklog> fetchWorklogsForExport(Long projectId, ProductivityFilterRequest filter) {
-        LocalDate from = filter.getFrom() != null ? filter.getFrom() : LocalDate.now().minusDays(30);
-        LocalDate to = filter.getTo() != null ? filter.getTo() : LocalDate.now();
+        LocalDate from = filter.getFrom() != null ? filter.getFrom() : com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
+        LocalDate to = filter.getTo() != null ? filter.getTo() : com.pms.backend.util.VnTimeUtils.todayVn();
         if (from.isAfter(to)) {
             LocalDate tmp = from;
             from = to;
@@ -890,10 +912,73 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
             } else {
                 wlPreds.add(cb.disjunction());
             }
+        } else if (filter.getRoles() != null && !filter.getRoles().isEmpty()) {
+            Set<Long> roleUserIds = resolveRoleUserIds(projectId, filter.getRoles());
+            if (!roleUserIds.isEmpty()) {
+                wlPreds.add(wlRoot.get("user").get("id").in(roleUserIds));
+            } else {
+                wlPreds.add(cb.disjunction());
+            }
         }
 
         wlQuery.select(wlRoot).where(wlPreds.toArray(new Predicate[0])).orderBy(cb.desc(wlRoot.get("workDate")));
-        return em().createQuery(wlQuery).getResultList();
+        List<Worklog> worklogs = em().createQuery(wlQuery).getResultList();
+        if (!hasIssueLevelFilters(filter)) {
+            return worklogs;
+        }
+        Set<Long> matchedIssueIds = fetchIssuesForExport(projectId, filter).stream()
+                .map(Issue::getId)
+                .collect(Collectors.toSet());
+        return worklogs.stream()
+                .filter(wl -> wl.getIssue() != null && matchedIssueIds.contains(wl.getIssue().getId()))
+                .collect(Collectors.toList());
+    }
+
+    private boolean hasIssueLevelFilters(ProductivityFilterRequest filter) {
+        return (filter.getIssueTypes() != null && !filter.getIssueTypes().isEmpty())
+                || (filter.getPriorities() != null && !filter.getPriorities().isEmpty())
+                || (filter.getStatuses() != null && !filter.getStatuses().isEmpty())
+                || Boolean.TRUE.equals(filter.getOverdueOnly());
+    }
+
+    private Set<Long> resolveRoleUserIds(Long projectId, List<String> roles) {
+        List<ProjectRole> roleEnums = new ArrayList<>();
+        for (String r : roles) {
+            try {
+                roleEnums.add(ProjectRole.valueOf(r.toUpperCase().trim()));
+            } catch (Exception ignored) {}
+        }
+        if (roleEnums.isEmpty()) {
+            return Collections.emptySet();
+        }
+        CriteriaBuilder cb = em().getCriteriaBuilder();
+        CriteriaQuery<Long> q = cb.createQuery(Long.class);
+        Root<ProjectMember> root = q.from(ProjectMember.class);
+        q.select(root.get("user").get("id")).where(
+                cb.equal(root.get("project").get("id"), projectId),
+                root.get("role").in(roleEnums)
+        );
+        return new HashSet<>(em().createQuery(q).getResultList());
+    }
+
+    private Map<Long, LocalDateTime> fetchFirstDoneTimeByIssue(Long projectId) {
+        CriteriaBuilder cb = em().getCriteriaBuilder();
+        CriteriaQuery<IssueStatusHistory> histQuery = cb.createQuery(IssueStatusHistory.class);
+        Root<IssueStatusHistory> histRoot = histQuery.from(IssueStatusHistory.class);
+        histRoot.fetch("toStatus", JoinType.LEFT);
+        histRoot.fetch("issue", JoinType.LEFT);
+        histQuery.select(histRoot).where(
+                cb.equal(histRoot.get("issue").get("project").get("id"), projectId)
+        ).orderBy(cb.asc(histRoot.get("changedAt")));
+        List<IssueStatusHistory> histories = em().createQuery(histQuery).getResultList();
+
+        Map<Long, LocalDateTime> firstDoneTimeByIssue = new HashMap<>();
+        for (IssueStatusHistory h : histories) {
+            if (h.getIssue() != null && h.getToStatus() != null && h.getToStatus().getCategory() == StatusCategory.DONE) {
+                firstDoneTimeByIssue.putIfAbsent(h.getIssue().getId(), h.getChangedAt());
+            }
+        }
+        return firstDoneTimeByIssue;
     }
 
     private boolean isIssueOverdue(Issue issue, LocalDateTime doneTime, LocalDate today) {
@@ -901,7 +986,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
         StatusCategory category = (issue.getStatus() != null && issue.getStatus().getCategory() != null)
                 ? issue.getStatus().getCategory() : StatusCategory.TODO;
         if (category == StatusCategory.DONE) {
-            return doneTime != null && doneTime.toLocalDate().isAfter(issue.getDueDate());
+            LocalDate doneDate = com.pms.backend.util.VnTimeUtils.toVnLocalDate(doneTime);
+            return doneDate != null && doneDate.isAfter(issue.getDueDate());
         } else {
             return issue.getDueDate().isBefore(today);
         }

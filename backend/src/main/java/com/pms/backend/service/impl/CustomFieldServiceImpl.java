@@ -87,6 +87,11 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         if (customFieldRepository.existsByProjectIdAndFieldKey(projectId, fieldKey)) {
             throw new BusinessException(ErrorCode.CONFLICT, "Mã trường '" + fieldKey + "' đã tồn tại trong dự án");
         }
+        boolean duplicateName = customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(projectId).stream()
+                .anyMatch(f -> f.getName() != null && f.getName().trim().equalsIgnoreCase(trimmedName));
+        if (duplicateName) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Tên trường '" + trimmedName + "' đã tồn tại trong dự án");
+        }
 
         String rawType = request.getType() != null ? request.getType().toUpperCase().trim() : "TEXT";
         NormalizedFieldConfig config = validateAndNormalizeDefinition(
@@ -135,6 +140,14 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         }
         if (request.getDescription() != null && request.getDescription().trim().length() > 255) {
             throw new ValidationException("Mô tả không được vượt quá 255 ký tự");
+        }
+
+        boolean duplicateName = customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(projectId).stream()
+                .anyMatch(f -> !f.getId().equals(fieldId)
+                        && f.getName() != null
+                        && f.getName().trim().equalsIgnoreCase(trimmedName));
+        if (duplicateName) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Tên trường '" + trimmedName + "' đã tồn tại trong dự án");
         }
 
         String targetType = request.getType() != null
@@ -197,9 +210,6 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         List<CustomFieldValueDto> result = new ArrayList<>();
         for (ProjectCustomField def : definitions) {
             String val = valueMap.get(def.getId());
-            if (val == null && StringUtils.hasText(def.getDefaultValue())) {
-                val = def.getDefaultValue();
-            }
             result.add(new CustomFieldValueDto(
                     def.getId(),
                     def.getFieldKey(),
@@ -235,6 +245,9 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
             String submittedVal = safeValues.get(def.getFieldKey());
             if (submittedVal == null) {
                 submittedVal = safeValues.get(String.valueOf(def.getId()));
+            }
+            if (requireAllRequiredFields && !hasKeyInPayload && StringUtils.hasText(def.getDefaultValue())) {
+                submittedVal = def.getDefaultValue();
             }
 
             // Validation rules:
@@ -284,6 +297,12 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
                 } else if ("CHECKBOX".equalsIgnoreCase(def.getType())) {
                     if (!"true".equalsIgnoreCase(trimmed) && !"false".equalsIgnoreCase(trimmed) && !"1".equals(trimmed) && !"0".equals(trimmed)) {
                         throw new ValidationException("Trường '" + def.getName() + "' phải là giá trị đúng/sai (true/false)");
+                    }
+                    if (Boolean.TRUE.equals(def.getRequired())
+                            && (requireAllRequiredFields || hasKeyInPayload)
+                            && !"true".equalsIgnoreCase(trimmed)
+                            && !"1".equals(trimmed)) {
+                        throw new ValidationException("Trường '" + def.getName() + "' là bắt buộc");
                     }
                 }
 

@@ -18,15 +18,21 @@ import {
   ChevronRight,
   Inbox,
   Send,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
+
+const PAGE_SIZE = 20;
 
 export default function ApprovalsPage() {
   const {
     pendingForMe,
     projectRequests,
+    totalProjectRequests,
     fetchPendingForMe,
     fetchProjectRequests,
     isLoading,
+    error,
   } = useApprovalStore();
 
   const { projects, currentProject } = useProjectStore();
@@ -35,24 +41,29 @@ export default function ApprovalsPage() {
   const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  // Filters
+  // Filters & Pagination
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(0);
 
   const activeProjectId = selectedProjectId || (currentProject?.id ? Number(currentProject.id) : (projects[0]?.id ? Number(projects[0].id) : null));
 
   const loadData = () => {
     fetchPendingForMe();
     if (activeProjectId) {
-      fetchProjectRequests(activeProjectId);
+      fetchProjectRequests(activeProjectId, { page, size: PAGE_SIZE });
     }
   };
 
   useEffect(() => {
+    setPage(0);
+  }, [activeProjectId, activeTab]);
+
+  useEffect(() => {
     loadData();
-  }, [activeProjectId]);
+  }, [activeProjectId, page]);
 
   useEffect(() => {
     const handleProjectChanged = () => {
@@ -214,7 +225,22 @@ export default function ApprovalsPage() {
         </div>
 
         {/* Requests List */}
-        {isLoading && rawList.length === 0 ? (
+        {error ? (
+          <div data-testid="approvals-error-state" className="py-16 px-6 text-center bg-white rounded-2xl border border-rose-200 space-y-3">
+            <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center text-rose-600 mx-auto">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-semibold text-[#1A1A1A]">Không thể tải dữ liệu yêu cầu phê duyệt</p>
+            <p className="text-xs text-rose-700 max-w-md mx-auto">{error}</p>
+            <button
+              type="button"
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1A1A1A] hover:bg-black text-white text-xs font-semibold rounded-xl transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Thử lại
+            </button>
+          </div>
+        ) : isLoading && rawList.length === 0 ? (
           <div className="py-20 text-center bg-white rounded-2xl border border-[#E5E5E7]">
             <div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-xs text-[#6B6B70]">Đang tải danh sách yêu cầu phê duyệt...</p>
@@ -285,6 +311,32 @@ export default function ApprovalsPage() {
                 </div>
               </div>
             ))}
+
+            {activeTab === 'my-requests' && totalProjectRequests > PAGE_SIZE && (
+              <div data-testid="approvals-pagination" className="flex items-center justify-between pt-3 px-1 text-xs text-[#6B6B70]">
+                <span>
+                  Trang {page + 1} / {Math.max(1, Math.ceil(totalProjectRequests / PAGE_SIZE))} ({totalProjectRequests} yêu cầu)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page === 0 || isLoading}
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    className="px-3 py-1.5 bg-white border border-[#E5E5E7] rounded-lg hover:bg-[#F7F7F8] disabled:opacity-40 disabled:cursor-not-allowed font-medium text-[#1A1A1A]"
+                  >
+                    Trang trước
+                  </button>
+                  <button
+                    type="button"
+                    disabled={(page + 1) * PAGE_SIZE >= totalProjectRequests || isLoading}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="px-3 py-1.5 bg-white border border-[#E5E5E7] rounded-lg hover:bg-[#F7F7F8] disabled:opacity-40 disabled:cursor-not-allowed font-medium text-[#1A1A1A]"
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

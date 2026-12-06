@@ -26,6 +26,7 @@ import {
   CUSTOM_FIELD_MAX_NAME_LENGTH,
   generateAutoFieldKey,
   parseDropdownOptions,
+  parseNumberBounds,
   validateCustomFieldForm,
 } from '../utils/customFieldValidation';
 
@@ -137,22 +138,21 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
 
   function openEditModal(field: CustomField) {
     if (!canEdit) return;
+    const normalizedType: CustomFieldType =
+      (field.type as string)?.toUpperCase() === 'SELECT' ? 'DROPDOWN' : field.type;
     setEditingFieldId(field.id);
-    setOriginalEditType(field.type);
+    setOriginalEditType(normalizedType);
     let minVal = '';
     let maxVal = '';
-    if (field.type === 'NUMBER' && field.options) {
-      const parts = field.options.split(',');
-      for (const p of parts) {
-        const [k, v] = p.split('=').map((s) => s.trim());
-        if (k === 'min') minVal = v || '';
-        if (k === 'max') maxVal = v || '';
-      }
+    if (normalizedType === 'NUMBER' && field.options) {
+      const bounds = parseNumberBounds(field.options);
+      if (bounds.min !== undefined) minVal = String(bounds.min);
+      if (bounds.max !== undefined) maxVal = String(bounds.max);
     }
     setFormData({
       name: field.name,
       fieldKey: field.fieldKey,
-      type: field.type,
+      type: normalizedType,
       required: field.required,
       options: field.options || '',
       defaultValue: field.defaultValue || '',
@@ -273,6 +273,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
       case 'DATE':
         return <Calendar className="w-3.5 h-3.5 text-emerald-500" />;
       case 'DROPDOWN':
+      case 'SELECT' as CustomFieldType:
         return <ListFilter className="w-3.5 h-3.5 text-amber-500" />;
       case 'CHECKBOX':
         return <CheckSquare className="w-3.5 h-3.5 text-rose-500" />;
@@ -290,6 +291,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
       case 'DATE':
         return 'Ngày tháng (Date)';
       case 'DROPDOWN':
+      case 'SELECT' as CustomFieldType:
         return 'Danh sách chọn (Dropdown)';
       case 'CHECKBOX':
         return 'Hộp kiểm (Checkbox)';
@@ -450,7 +452,7 @@ export default function CustomFieldsSettings({ role = 'pm' }: CustomFieldsSettin
                       )}
                     </div>
 
-                    {f.type === 'DROPDOWN' && f.options && (
+                    {(f.type === 'DROPDOWN' || (f.type as string) === 'SELECT') && f.options && (
                       <p className="text-xs text-[#6B6B70]">
                         <span className="font-medium text-[#1A1A1A]">Các lựa chọn:</span>{' '}
                         {f.options.split(',').map((opt, i) => (

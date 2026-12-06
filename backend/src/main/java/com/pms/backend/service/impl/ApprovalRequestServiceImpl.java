@@ -166,8 +166,8 @@ public class ApprovalRequestServiceImpl implements IApprovalRequestService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Loại yêu cầu không hợp lệ: " + req.getType());
         }
 
-        if (type == ApprovalRequestType.PROJECT_CLOSE && project.getStatus() == ProjectStatus.CLOSED) {
-            throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã ở trạng thái CLOSED");
+        if (project.getStatus() == ProjectStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.PROJECT_CLOSED, "Dự án đã đóng (CLOSED), không thể tạo yêu cầu phê duyệt");
         }
 
         if (requestRepository.existsByProjectIdAndTypeAndStatus(projectId, type, ApprovalRequestStatus.PENDING)) {
@@ -343,7 +343,16 @@ public class ApprovalRequestServiceImpl implements IApprovalRequestService {
             requestRepository.save(request);
             notifyRequester(request, request.getProject(), request.getRequester(),
                     "Yêu cầu duyệt đã được phê duyệt hoàn toàn", NotificationType.APPROVAL_RESULT);
-            applyService.apply(requestId);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        applyService.apply(requestId);
+                    }
+                });
+            } else {
+                applyService.apply(requestId);
+            }
         }
 
         correlateDecision(request, pendingStep.getLevel(), "APPROVED", decision.getComment());

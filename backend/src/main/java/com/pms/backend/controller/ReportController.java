@@ -89,7 +89,7 @@ public class ReportController {
         }
         String f = com.pms.backend.service.impl.BugReportExportService.normalizeFormat(format);
         byte[] data = progressReportExportService.export(projectId, from, to, metric, f);
-        String filename = "progress-report-" + projectId + "-" + LocalDate.now() + "." + f;
+        String filename = "progress-report-" + projectId + "-" + com.pms.backend.util.VnTimeUtils.todayVn() + "." + f;
         MediaType type = MediaType.parseMediaType("csv".equals(f)
                 ? com.pms.backend.service.impl.ProgressReportExportService.CSV_MIME
                 : com.pms.backend.service.impl.ProgressReportExportService.XLSX_MIME);
@@ -125,7 +125,7 @@ public class ReportController {
         User currentUser = getCurrentUser();
         String f = "csv".equalsIgnoreCase(format) ? "csv" : "xlsx";
         byte[] data = reportService.exportProductivityReport(projectId, filter, currentUser, f);
-        String filename = "productivity-report-" + projectId + "-" + LocalDate.now() + "." + f;
+        String filename = "productivity-report-" + projectId + "-" + com.pms.backend.util.VnTimeUtils.todayVn() + "." + f;
         MediaType type = MediaType.parseMediaType("csv".equals(f)
                 ? "text/csv;charset=utf-8"
                 : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -157,7 +157,7 @@ public class ReportController {
         }
         String f = com.pms.backend.service.impl.BugReportExportService.normalizeFormat(format);
         byte[] data = bugReportExportService.export(projectId, from, to, f);
-        String filename = "bug-report-" + projectId + "-" + LocalDate.now() + "." + f;
+        String filename = "bug-report-" + projectId + "-" + com.pms.backend.util.VnTimeUtils.todayVn() + "." + f;
         MediaType type = MediaType.parseMediaType("csv".equals(f)
                 ? com.pms.backend.service.impl.BugReportExportService.CSV_MIME
                 : com.pms.backend.service.impl.BugReportExportService.XLSX_MIME);

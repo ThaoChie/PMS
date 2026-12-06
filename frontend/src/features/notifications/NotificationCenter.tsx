@@ -73,8 +73,14 @@ async function resolveDeepLinkBannerForId(
 }
 
 export default function NotificationCenter({ onNavigate }: NotificationCenterProps) {
-  const { notifications, unreadCount, isLoading, fetchNotifications, markAsRead, markAllAsRead } =
-    useNotificationStore();
+  const {
+    filteredNotifications: notifications,
+    unreadCount,
+    isLoading,
+    fetchNotifications,
+    markAsRead,
+    markAllAsRead,
+  } = useNotificationStore();
   const currentUser = useAuthStore((s) => s.user);
   // Vẽ lại mỗi 30 giây để nhãn "x phút trước" tự cập nhật mà không cần tải lại
   const now = useNow(30000);

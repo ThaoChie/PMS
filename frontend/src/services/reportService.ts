@@ -109,7 +109,7 @@ export const reportService = {
     const blob = new Blob([response as any], {
       type: isCsv ? 'text/csv;charset=utf-8;' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
-    const filename = `productivity-report-${projectId}-${new Date().toISOString().slice(0, 10)}.${format}`;
+    const filename = `productivity-report-${projectId}-${getLocalTodayKey()}.${format}`;
     downloadBlob(blob, filename);
   },
 
@@ -135,7 +135,7 @@ export const reportService = {
       response instanceof Blob
         ? response
         : new Blob([response as any], { type: mimeType });
-    downloadBlob(blob, `bug-report-${projectId}-${new Date().toISOString().slice(0, 10)}.${format}`);
+    downloadBlob(blob, `bug-report-${projectId}-${getLocalTodayKey()}.${format}`);
   },
 
   async getBugReport(

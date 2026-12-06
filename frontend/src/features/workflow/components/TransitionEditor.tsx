@@ -101,13 +101,56 @@ export default function TransitionEditor({
             disabled={readOnly}
             readOnly={readOnly}
             onChange={(e) => !readOnly && setEditRequiresField(e.target.value)}
-            placeholder={readOnly ? 'Không có trường bắt buộc' : 'Ví dụ: Người thực hiện, Lý do từ chối'}
+            placeholder={readOnly ? 'Không có trường bắt buộc' : 'Ví dụ: resolution, Lý do chuyển trạng thái'}
             className={`w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] placeholder:text-[#9B9B9F] focus:outline-none transition-colors ${
               readOnly ? 'bg-[#F2F2F3] text-[#6B6B70] cursor-not-allowed' : 'bg-white focus:border-[#1A1A1A]'
             }`}
           />
+          {!readOnly && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] text-[#6B6B70]">Gợi ý:</span>
+              {[
+                { key: 'resolution', label: 'resolution (Kết quả xử lý)' },
+                { key: 'Lý do từ chối', label: 'Lý do từ chối (Ghi chú)' },
+              ].map((opt) => {
+                const currentTokens = editRequiresField
+                  .split(',')
+                  .map((s) => s.trim().toLowerCase())
+                  .filter(Boolean);
+                const selected = currentTokens.includes(opt.key.toLowerCase());
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      const existing = editRequiresField
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (selected) {
+                        setEditRequiresField(
+                          existing.filter((s) => s.toLowerCase() !== opt.key.toLowerCase()).join(', ')
+                        );
+                      } else {
+                        setEditRequiresField([...existing, opt.key].join(', '));
+                      }
+                    }}
+                    className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
+                      selected
+                        ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                        : 'bg-[#F7F7F8] text-[#6B6B70] border-[#E5E5E7] hover:border-[#1A1A1A]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <p className="text-[10px] text-[#9B9B9F] mt-1">
-            {readOnly ? 'Quy trình ở chế độ chỉ xem' : 'Để trống nếu không yêu cầu trường bắt buộc cụ thể'}
+            {readOnly
+              ? 'Quy trình ở chế độ chỉ xem'
+              : 'Trường hệ thống hỗ trợ: resolution (cập nhật Kết quả xử lý). Các tên trường khác sẽ được lưu thành ghi chú bắt buộc trong Lịch sử.'}
           </p>
         </div>
 

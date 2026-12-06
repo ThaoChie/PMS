@@ -182,8 +182,10 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
                 // Keep existing
             }
         }
+        boolean criteriaChanged = false;
         if (criteriaStr != null && !criteriaStr.isBlank()) {
             assertValidCriteriaJson(criteriaStr);
+            criteriaChanged = !criteriaStr.equals(filter.getCriteria());
             filter.setCriteria(criteriaStr);
         }
 
@@ -192,12 +194,22 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
             Set<User> sharedUsers = new HashSet<>(userRepository.findAllById(request.getSharedWithUserIds()));
             filter.setSharedUsers(sharedUsers);
             filter.setIsShared(!sharedUsers.isEmpty());
+        } else if (criteriaChanged && filter.getSharedUsers() != null && !filter.getSharedUsers().isEmpty()) {
+            List<Long> newProjectIds = extractProjectIdsFromCriteria(filter.getCriteria());
+            if (!newProjectIds.isEmpty()) {
+                filter.getSharedUsers().removeIf(u -> {
+                    if (u == null) return true;
+                    Set<Long> memberProjects = getUserProjectIds(u.getId());
+                    return !memberProjects.containsAll(newProjectIds);
+                });
+                filter.setIsShared(!filter.getSharedUsers().isEmpty());
+            }
         }
 
         filter.setUpdatedAt(LocalDateTime.now());
         SavedFilter saved = filterRepository.save(filter);
 
-        if (request.getSharedWithUserIds() != null) {
+        if (request.getSharedWithUserIds() != null || criteriaChanged) {
             pruneRevokedSubscriptions(saved);
         }
 
@@ -343,18 +355,35 @@ public class SavedFilterServiceImpl implements ISavedFilterService {
             JsonNode root = mapper.readTree(criteriaJson);
             if (root.has("projectIds") && root.get("projectIds").isArray()) {
                 for (JsonNode n : root.get("projectIds")) {
-                    if (n.isNumber()) result.add(n.asLong());
-                    else if (n.isTextual()) {
-                        try { result.add(Long.parseLong(n.asText())); } catch (NumberFormatException ignored) {}
-                    }
+                    Long pid = parsePositiveLong(n);
+                    if (pid != null && !result.contains(pid)) result.add(pid);
                 }
             }
             if (root.has("projectId") && !root.get("projectId").isNull()) {
-                long pid = root.get("projectId").asLong();
-                if (!result.contains(pid)) result.add(pid);
+                Long pid = parsePositiveLong(root.get("projectId"));
+                if (pid != null && !result.contains(pid)) result.add(pid);
             }
         } catch (Exception ignored) {}
         return result;
+    }
+
+    private static Long parsePositiveLong(JsonNode node) {
+        if (node == null || node.isNull()) return null;
+        if (node.isNumber()) {
+            long val = node.asLong();
+            return val > 0 ? val : null;
+        }
+        if (node.isTextual()) {
+            String txt = node.asText().trim();
+            if (txt.isEmpty()) return null;
+            try {
+                long val = Long.parseLong(txt);
+                return val > 0 ? val : null;
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /** criteria phải là JSON object hợp lệ (cột lưu dạng TEXT) — tránh lưu dữ liệu hỏng làm lỗi trang Bộ lọc. */

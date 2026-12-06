@@ -15,10 +15,10 @@
         <!-- Kiểm tra Cấp 1 có bị SKIPPED không -->
         <exclusiveGateway id="gatewayCheckL1" name="Kiểm tra Cấp 1"/>
         <sequenceFlow id="flowToL1" sourceRef="gatewayCheckL1" targetRef="subProcessL1">
-            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${level1Status != 'SKIPPED'}]]></conditionExpression>
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${level1Status != 'SKIPPED' && level1Status != 'APPROVED'}]]></conditionExpression>
         </sequenceFlow>
         <sequenceFlow id="flowSkipL1" sourceRef="gatewayCheckL1" targetRef="gatewayCheckL2">
-            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${level1Status == 'SKIPPED'}]]></conditionExpression>
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${level1Status == 'SKIPPED' || level1Status == 'APPROVED'}]]></conditionExpression>
         </sequenceFlow>
 
         <!-- SUBPROCESS CẤP 1 -->

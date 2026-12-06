@@ -49,18 +49,18 @@ export default function QuickSearchModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
-  // Search real issues when query changes
+  // Search real issues across all accessible projects when query changes
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed || !currentProject?.id) {
+    if (!trimmed) {
       setIssues([]);
       return;
     }
 
     const timer = setTimeout(() => {
-      // UC011: dùng API tìm kiếm của backend (ILIKE trên mã/tiêu đề/mô tả, có index pg_trgm)
+      // UC011: dùng API tìm kiếm của backend trên toàn bộ các dự án được phân quyền
       searchService
-        .searchIssues({ projectIds: [Number(currentProject.id)], keyword: trimmed }, 1, 8)
+        .searchIssues({ keyword: trimmed }, 1, 8)
         .then((res) => {
           const raw = res?.data?.content || (res?.data as any) || [];
           if (Array.isArray(raw)) {
@@ -80,7 +80,7 @@ export default function QuickSearchModal({
                 subtasks: item.subtasks || [],
                 linkedIssues: item.linkedIssues || [],
                 comments: item.comments || [],
-                projectId: String(item.projectId || currentProject.id),
+                projectId: item.projectId ? String(item.projectId) : (currentProject?.id || ''),
                 createdAt: item.createdAt || '',
                 updatedAt: item.updatedAt || '',
               })),

@@ -21,6 +21,24 @@ export function subscribeToProjectEvents(
   let isSseConnected = false;
   let hasConnectedOnce = false;
 
+  const cleanup = () => {
+    closed = true;
+    isSseConnected = false;
+    clearInterval(fallbackInterval);
+    window.removeEventListener('focus', handleVisibilityOrFocus);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+  };
+
   const scheduleReconnect = () => {
     if (closed) return;
     if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -59,12 +77,12 @@ export function subscribeToProjectEvents(
             backoffMs = 2000;
             void connect();
           } else {
-            closed = true;
-            clearInterval(fallbackInterval);
+            cleanup();
           }
           return;
         }
         if (response.status === 403 || response.status === 404) {
+          cleanup();
           return;
         }
         scheduleReconnect();
@@ -156,21 +174,5 @@ export function subscribeToProjectEvents(
 
   void connect();
 
-  return () => {
-    closed = true;
-    isSseConnected = false;
-    clearInterval(fallbackInterval);
-    window.removeEventListener('focus', handleVisibilityOrFocus);
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-    }
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-    if (activeController) {
-      activeController.abort();
-      activeController = null;
-    }
-  };
+  return cleanup;
 }

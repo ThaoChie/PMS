@@ -312,7 +312,7 @@ public class CustomFieldServiceTest {
         var issueFields = customFieldService.getIssueCustomFields(99L, 1L);
         assertEquals(2, issueFields.size());
         assertEquals("75", issueFields.get(0).getValue());
-        assertEquals("true", issueFields.get(1).getValue());
+        assertNull(issueFields.get(1).getValue());
 
         // deleteCustomField
         customFieldService.deleteCustomField(1L, 10L, pmUser);
@@ -416,6 +416,50 @@ public class CustomFieldServiceTest {
         when(customFieldRepository.findById(999L)).thenReturn(Optional.empty());
         assertThrows(com.pms.backend.exception.ResourceNotFoundException.class,
                 () -> customFieldService.updateCustomField(1L, 999L, upReq, pmUser));
+    }
+
+    @Test
+    void duplicateNameAndRequiredCheckboxValidation() {
+        Project project = new Project();
+        project.setId(1L);
+        User pmUser = new User();
+        pmUser.setId(5L);
+
+        ProjectCustomField existing = new ProjectCustomField();
+        existing.setId(10L);
+        existing.setProject(project);
+        existing.setName("Mức độ");
+        existing.setFieldKey("muc_do_1");
+        existing.setType("CHECKBOX");
+        existing.setRequired(true);
+
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(1L)).thenReturn(List.of(existing));
+        when(customFieldRepository.findById(20L)).thenReturn(Optional.of(existing));
+
+        com.pms.backend.dto.CreateCustomFieldRequest dupCreate = new com.pms.backend.dto.CreateCustomFieldRequest();
+        dupCreate.setName("  mức độ ");
+        dupCreate.setFieldKey("muc_do_2");
+        dupCreate.setType("TEXT");
+        assertThrows(BusinessException.class, () -> customFieldService.createCustomField(1L, dupCreate, pmUser));
+
+        ProjectCustomField other = new ProjectCustomField();
+        other.setId(20L);
+        other.setProject(project);
+        other.setName("Khác");
+        other.setFieldKey("khac");
+        when(customFieldRepository.findById(20L)).thenReturn(Optional.of(other));
+
+        UpdateCustomFieldRequest dupUpdate = new UpdateCustomFieldRequest();
+        dupUpdate.setName("Mức độ");
+        dupUpdate.setType("TEXT");
+        assertThrows(BusinessException.class, () -> customFieldService.updateCustomField(1L, 20L, dupUpdate, pmUser));
+
+        Issue issue = new Issue();
+        issue.setId(99L);
+        issue.setProject(project);
+        assertThrows(ValidationException.class,
+                () -> customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("muc_do_1", "false"), true));
     }
 }
 

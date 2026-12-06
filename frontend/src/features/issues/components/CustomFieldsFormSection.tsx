@@ -44,7 +44,7 @@ export default function CustomFieldsFormSection({
                 {cf.required && <span className="text-[#E53E3E] font-bold ml-0.5">*</span>}
               </label>
 
-              {cf.type === 'DROPDOWN' ? (
+              {cf.type === 'DROPDOWN' || (cf.type as string) === 'SELECT' ? (
                 <select
                   value={val}
                   onChange={(e) => onChange(cf.fieldKey, e.target.value)}

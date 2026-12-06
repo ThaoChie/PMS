@@ -3,6 +3,7 @@ import type { ApprovalRequest } from '../types';
 import { ApprovalStatusBadge, ApprovalApplyBadge } from './ApprovalBadge';
 import { ApprovalTimeline } from './ApprovalTimeline';
 import { useApprovalStore } from '../store/approvalStore';
+import { useAuthStore } from '../../../store/authStore';
 import { toast } from '../../../store/toastStore';
 import { X, Check, AlertOctagon, Ban, FileText, FolderGit2, User, Calendar } from 'lucide-react';
 
@@ -14,6 +15,7 @@ interface DrawerProps {
 
 export const ApprovalDetailDrawer: React.FC<DrawerProps> = ({ request, onClose, onSuccess }) => {
   const { approveRequest, rejectRequest, cancelRequest, isSubmitting } = useApprovalStore();
+  const currentUser = useAuthStore((s) => s.user);
 
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectComment, setRejectComment] = useState('');
@@ -26,6 +28,9 @@ export const ApprovalDetailDrawer: React.FC<DrawerProps> = ({ request, onClose, 
 
   const isPending = request.status === 'PENDING';
   const canDecide = request.canIDecide && isPending;
+  const isRequester = Boolean(
+    currentUser?.id && request.requester?.id != null && String(request.requester.id) === String(currentUser.id)
+  );
 
   const handleApprove = async () => {
     try {
@@ -200,7 +205,7 @@ export const ApprovalDetailDrawer: React.FC<DrawerProps> = ({ request, onClose, 
 
         {/* Footer Actions */}
         <div className="px-6 py-4 border-t border-[#E5E5E7] bg-[#F7F7F8] flex items-center justify-between">
-          {isPending ? (
+          {isPending && isRequester ? (
             <button
               type="button"
               data-testid="btn-cancel-request"
@@ -211,7 +216,9 @@ export const ApprovalDetailDrawer: React.FC<DrawerProps> = ({ request, onClose, 
               <Ban className="w-3.5 h-3.5" /> Hủy yêu cầu này
             </button>
           ) : (
-            <span className="text-xs text-[#9B9B9F]">Quy trình đã kết thúc</span>
+            <span className="text-xs text-[#9B9B9F]">
+              {isPending ? 'Đang chờ xử lý' : 'Quy trình đã kết thúc'}
+            </span>
           )}
           <button
             type="button"

@@ -82,6 +82,7 @@ public class SavedFilterResponse {
     public String getCriteria() { return criteria; }
     public void setCriteria(String criteria) { this.criteria = criteria; }
 
+    @com.fasterxml.jackson.annotation.JsonProperty("isShared")
     public boolean isShared() { return isShared; }
     public void setIsShared(boolean shared) { isShared = shared; }
 }

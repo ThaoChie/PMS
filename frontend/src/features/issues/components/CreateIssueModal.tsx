@@ -391,7 +391,7 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
 
                     return (
                       <Field key={cf.fieldKey} label={cf.name} required={cf.required} optional={!cf.required}>
-                        {cf.type === 'DROPDOWN' ? (
+                        {cf.type === 'DROPDOWN' || (cf.type as string) === 'SELECT' ? (
                           <select
                             id={`cf-field-${cf.fieldKey}`}
                             value={val}

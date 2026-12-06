@@ -226,6 +226,7 @@ class ProductivityReportHibernateDaoTest {
 
         // 5. Export queries
         assertFalse(dao.fetchIssuesForExport(1L, filter).isEmpty());
-        assertEquals(1, dao.fetchWorklogsForExport(1L, filter).size());
+        assertEquals(0, dao.fetchWorklogsForExport(1L, filter).size());
+        assertEquals(1, dao.fetchWorklogsForExport(1L, simpleFilter).size());
     }
 }

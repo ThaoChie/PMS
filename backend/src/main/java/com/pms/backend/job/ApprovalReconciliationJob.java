@@ -63,7 +63,13 @@ public class ApprovalReconciliationJob {
                 vars.put("type", request.getType().name());
 
                 List<ApprovalStep> steps = request.getSteps();
-                vars.put("level1Status", !steps.isEmpty() ? steps.get(0).getStatus().name() : "PENDING");
+                String level1Status = "PENDING";
+                if (!steps.isEmpty() && steps.get(0).getStatus() != null) {
+                    var s1 = steps.get(0).getStatus();
+                    level1Status = (s1 == com.pms.backend.enu.ApprovalStepStatus.SKIPPED
+                            || s1 == com.pms.backend.enu.ApprovalStepStatus.APPROVED) ? "SKIPPED" : s1.name();
+                }
+                vars.put("level1Status", level1Status);
                 vars.put("level2Status", steps.size() > 1 ? steps.get(1).getStatus().name() : "SKIPPED");
                 vars.put("reminderDuration", approvalProperties != null ? "PT" + approvalProperties.getReminderAfterHours() + "H" : "PT24H");
                 vars.put("escalateDuration", approvalProperties != null ? "PT" + approvalProperties.getEscalateAfterHours() + "H" : "PT72H");

@@ -23,10 +23,10 @@ public class BugReportHibernateDao extends BaseHibernateDao {
 
     public BugReportResponse generateBugReport(Long projectId, LocalDate from, LocalDate to) {
         if (from == null) {
-            from = LocalDate.now().minusDays(30);
+            from = com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
         }
         if (to == null) {
-            to = LocalDate.now();
+            to = com.pms.backend.util.VnTimeUtils.todayVn();
         }
         if (from.isAfter(to)) {
             LocalDate tmp = from;
@@ -108,10 +108,10 @@ public class BugReportHibernateDao extends BaseHibernateDao {
      */
     public List<BugReportRowDto> listBugRows(Long projectId, LocalDate from, LocalDate to) {
         if (from == null) {
-            from = LocalDate.now().minusDays(30);
+            from = com.pms.backend.util.VnTimeUtils.todayVn().minusDays(30);
         }
         if (to == null) {
-            to = LocalDate.now();
+            to = com.pms.backend.util.VnTimeUtils.todayVn();
         }
         if (from.isAfter(to)) {
             LocalDate tmp = from;
@@ -160,8 +160,8 @@ public class BugReportHibernateDao extends BaseHibernateDao {
 
     /** Lỗi (type BUG, chưa xóa) của dự án, tạo trong khoảng từ đầu ngày {@code from} đến hết ngày {@code to}. */
     private List<Issue> queryBugs(Long projectId, LocalDate from, LocalDate to) {
-        LocalDateTime startOfFrom = from != null ? from.atStartOfDay() : null;
-        LocalDateTime endOfTo = to.atTime(LocalTime.MAX);
+        LocalDateTime startOfFrom = com.pms.backend.util.VnTimeUtils.vnStartOfDayInSystemZone(from);
+        LocalDateTime endOfTo = com.pms.backend.util.VnTimeUtils.vnEndOfDayInSystemZone(to);
 
         CriteriaBuilder cb = em().getCriteriaBuilder();
         CriteriaQuery<Issue> bugQuery = cb.createQuery(Issue.class);

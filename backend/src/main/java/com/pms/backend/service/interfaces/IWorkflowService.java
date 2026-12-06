@@ -17,9 +17,12 @@ public interface IWorkflowService {
     default Issue executeTransition(String issueKey, Long transitionId, Map<String, Object> fields, String comment, User currentUser) {
         return executeTransition(issueKey, transitionId, fields, comment, false, currentUser);
     }
-    Issue approveIssue(String issueKey, String comment, Boolean sendEmail, User currentUser);
+    Issue approveIssue(String issueKey, Map<String, Object> fields, String comment, Boolean sendEmail, User currentUser);
+    default Issue approveIssue(String issueKey, String comment, Boolean sendEmail, User currentUser) {
+        return approveIssue(issueKey, null, comment, sendEmail, currentUser);
+    }
     default Issue approveIssue(String issueKey, String comment, User currentUser) {
-        return approveIssue(issueKey, comment, false, currentUser);
+        return approveIssue(issueKey, null, comment, false, currentUser);
     }
     Issue rejectIssue(String issueKey, String reason, Boolean sendEmail, User currentUser);
     default Issue rejectIssue(String issueKey, String reason, User currentUser) {

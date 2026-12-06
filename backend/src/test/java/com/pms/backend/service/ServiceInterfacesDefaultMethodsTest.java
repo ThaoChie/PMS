@@ -24,10 +24,11 @@ class ServiceInterfacesDefaultMethodsTest {
 
         IWorkflowService wf = mock(IWorkflowService.class, Answers.CALLS_REAL_METHODS);
         when(wf.executeTransition("K-1", 1L, Map.of(), "c", false, u)).thenReturn(i);
-        when(wf.approveIssue("K-1", "c", false, u)).thenReturn(i);
+        when(wf.approveIssue("K-1", null, "c", false, u)).thenReturn(i);
         when(wf.rejectIssue("K-1", "r", false, u)).thenReturn(i);
         assertSame(i, wf.executeTransition("K-1", 1L, Map.of(), "c", u));
         assertSame(i, wf.approveIssue("K-1", "c", u));
+        assertSame(i, wf.approveIssue("K-1", "c", false, u));
         assertSame(i, wf.rejectIssue("K-1", "r", u));
 
         IIssueService issueSvc = mock(IIssueService.class, Answers.CALLS_REAL_METHODS);

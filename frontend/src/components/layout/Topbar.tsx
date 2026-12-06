@@ -48,7 +48,7 @@ export default function Topbar({
   const [notifOpen, setNotifOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
-  const { markAsRead, markAllAsRead } = useNotificationStore();
+  const { unreadCount: storeUnreadCount, markAsRead, markAllAsRead } = useNotificationStore();
   const { currentProject } = useProjectStore();
   const isCurrentProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
 
@@ -68,7 +68,7 @@ export default function Topbar({
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const toggleMobileSidebar = useUIStore((s) => s.toggleMobileSidebar);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const unreadCount = Math.max(storeUnreadCount, notifications.filter((n) => !n.isRead).length);
 
   function renderNotifIcon(type: string) {
     if (type === 'mention') return <AtSign className="w-3.5 h-3.5 text-[#6B6B70]" />;

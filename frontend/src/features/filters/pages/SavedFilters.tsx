@@ -62,7 +62,7 @@ export function mapSavedFilter(raw: any): SavedFilter {
     frequency: freq === 'daily' ? 'daily' : freq === 'weekly' ? 'weekly' : undefined,
     sendHour: typeof raw?.sendHour === 'number' ? raw.sendHour : undefined,
     filters: criteria || {},
-    isShared: !!raw?.isShared,
+    isShared: Boolean(raw?.isShared ?? raw?.shared) || (Array.isArray(raw?.sharedWith) && raw.sharedWith.length > 0),
   };
 }
 

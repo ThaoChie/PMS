@@ -243,4 +243,35 @@ public class SavedFilterServiceTest {
         savedFilterService.cancelSubscription(100L, owner);
         verify(subscriptionRepository, atLeastOnce()).deleteByFilterIdAndUserId(100L, owner.getId());
     }
+
+    @Test
+    void testUpdateFilter_CriteriaChanged_PrunesIneligibleSharedUsersAndHandlesEmptyProjectId() {
+        savedFilter.setSharedUsers(new java.util.HashSet<>(List.of(authorizedUser, unauthorizedUser)));
+        savedFilter.setIsShared(true);
+        when(filterRepository.findById(100L)).thenReturn(Optional.of(savedFilter));
+        when(filterRepository.save(any(SavedFilter.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(subscriptionRepository.findByFilterIdAndUserId(100L, owner.getId())).thenReturn(Optional.empty());
+        when(subscriptionRepository.findByFilterId(100L)).thenReturn(List.of());
+
+        Project p10 = new Project();
+        p10.setId(10L);
+        Project p99 = new Project();
+        p99.setId(99L);
+        when(projectMemberRepository.findByUserId(authorizedUser.getId())).thenReturn(List.of(new ProjectMember(p10, authorizedUser, null)));
+        when(projectMemberRepository.findByUserId(unauthorizedUser.getId())).thenReturn(List.of(new ProjectMember(p99, unauthorizedUser, null)));
+
+        CreateFilterRequest req = new CreateFilterRequest();
+        req.setCriteria("{\"projectId\": 10}");
+        var res = savedFilterService.updateFilter(100L, req, owner);
+        assertEquals(1, res.getSharedWith().size());
+        assertEquals(authorizedUser.getId(), res.getSharedWith().get(0).getId());
+        assertTrue(res.isShared());
+
+        // Blank/zero projectId in criteria should not require project membership
+        CreateFilterRequest blankProjReq = new CreateFilterRequest();
+        blankProjReq.setName("All Projects");
+        blankProjReq.setCriteria("{\"projectId\": \"\", \"projectIds\": [0, -1]}");
+        var createdBlank = savedFilterService.createFilter(blankProjReq, owner);
+        assertEquals("All Projects", createdBlank.getName());
+    }
 }

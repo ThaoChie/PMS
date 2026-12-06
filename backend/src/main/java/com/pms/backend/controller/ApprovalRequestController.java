@@ -45,6 +45,7 @@ public class ApprovalRequestController {
     }
 
     @GetMapping({"/api/projects/{projectId}/approval-requests", "/projects/{projectId}/approval-requests"})
+    @PreAuthorize("@approvalSecurity.isMemberOrAdmin(#projectId)")
     public ApiResponse<PageWrapper<ApprovalRequestResponse>> listByProject(
             @PathVariable Long projectId,
             @RequestParam(required = false) String status,
@@ -60,6 +61,7 @@ public class ApprovalRequestController {
     }
 
     @GetMapping({"/api/approval-requests/{id}", "/approval-requests/{id}"})
+    @PreAuthorize("@approvalSecurity.isMemberOrAdminForRequest(#id)")
     public ApiResponse<ApprovalRequestResponse> getById(@PathVariable Long id) {
         return ApiResponse.success(approvalService.getById(id));
     }
@@ -88,6 +90,7 @@ public class ApprovalRequestController {
     }
 
     @PostMapping({"/api/approval-requests/trigger-due-reminder", "/approval-requests/trigger-due-reminder"})
+    @PreAuthorize("@approvalSecurity.isAdmin()")
     public ApiResponse<String> triggerDueReminder() {
         return ApiResponse.success(approvalService.triggerDueReminder());
     }

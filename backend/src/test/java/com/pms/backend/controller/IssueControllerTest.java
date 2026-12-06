@@ -138,7 +138,7 @@ class IssueControllerTest {
                 .thenReturn(updated);
         assertEquals("PMS-1", controller.executeTransition("PMS-1", transReq).getData().getIssueKey());
 
-        when(workflowService.approveIssue("PMS-1", null, null, currentUser)).thenReturn(updated);
+        when(workflowService.approveIssue("PMS-1", null, null, null, currentUser)).thenReturn(updated);
         assertEquals("PMS-1", controller.approveIssue("PMS-1", null).getData().getIssueKey());
 
         RejectIssueRequest rejectReq = new RejectIssueRequest();

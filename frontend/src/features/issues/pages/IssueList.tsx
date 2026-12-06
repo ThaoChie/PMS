@@ -223,10 +223,6 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
 
   const loadIssues = useCallback(async () => {
     const reqId = ++loadSeqRef.current;
-    if (!currentProject) {
-      setIssues([]);
-      return;
-    }
     if (resolvingInitialFilter) {
       setLoading(true);
       return;
@@ -239,8 +235,8 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
     setLoadFailed(false);
     try {
       let list: any[] = [];
-      if (useServerSearch) {
-        // UC011: tìm kiếm nâng cao chạy ở backend (có index pg_trgm), không lọc ở trình duyệt
+      if (useServerSearch || !currentProject) {
+        // UC011: tìm kiếm nâng cao chạy ở backend (kể cả khi chưa chọn dự án ở sidebar)
         const res = await searchService.searchAllIssues(searchCriteria);
         list = res.items;
       } else {
@@ -251,7 +247,9 @@ export default function IssueList({ onSelectIssue }: IssueListProps) {
       }
       if (reqId !== loadSeqRef.current) return;
       setIssues(
-        Array.isArray(list) ? list.map((item) => mapIssue(item, currentProject.id)) : [],
+        Array.isArray(list)
+          ? list.map((item) => mapIssue(item, currentProject?.id || (item?.projectId ? String(item.projectId) : '')))
+          : [],
       );
     } catch {
       if (reqId !== loadSeqRef.current) return;

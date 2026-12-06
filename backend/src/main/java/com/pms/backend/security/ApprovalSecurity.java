@@ -1,8 +1,10 @@
 package com.pms.backend.security;
 
 import com.pms.backend.dao.AppAdminRepository;
+import com.pms.backend.dao.ApprovalRequestRepository;
 import com.pms.backend.dao.ProjectMemberRepository;
 import com.pms.backend.enu.ProjectRole;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component("approvalSecurity")
@@ -11,6 +13,9 @@ public class ApprovalSecurity {
     private final ProjectSecurity projectSecurity;
     private final ProjectMemberRepository memberRepository;
     private final AppAdminRepository appAdminRepository;
+
+    @Autowired(required = false)
+    private ApprovalRequestRepository approvalRequestRepository;
 
     public ApprovalSecurity(ProjectSecurity projectSecurity,
                              ProjectMemberRepository memberRepository,
@@ -42,6 +47,15 @@ public class ApprovalSecurity {
         boolean admin = appAdminRepository.existsByUserId(user.getId());
         boolean member = memberRepository.existsByProjectIdAndUserId(projectId, user.getId());
         return admin || member;
+    }
+
+    public boolean isMemberOrAdminForRequest(Long requestId) {
+        if (requestId == null) return false;
+        if (isAdmin()) return true;
+        if (approvalRequestRepository == null) return false;
+        return approvalRequestRepository.findByIdWithDetails(requestId)
+                .map(r -> r.getProject() != null && isMemberOrAdmin(r.getProject().getId()))
+                .orElse(true); // 404 handled by service if requestId doesn't exist
     }
 
     public boolean canCreateRequest(Long projectId) {

@@ -1043,4 +1043,67 @@ public class IssueServiceTest {
         var cfRes = issueService.updateIssue("801", cfReq, user);
         assertEquals(1, cfRes.getCustomFields().size());
     }
+
+    @Test
+    void testEpicAndSubtaskHierarchyGuards() {
+        Project otherProject = new Project();
+        otherProject.setId(99L);
+        otherProject.setProjectKey("OTHER");
+
+        Issue taskInProj1 = new Issue();
+        taskInProj1.setId(901L);
+        taskInProj1.setIssueKey("TEST-901");
+        taskInProj1.setType(IssueType.TASK);
+        taskInProj1.setProject(project);
+
+        Issue epicInProj2 = new Issue();
+        epicInProj2.setId(902L);
+        epicInProj2.setIssueKey("OTHER-902");
+        epicInProj2.setType(IssueType.EPIC);
+        epicInProj2.setProject(otherProject);
+
+        Issue epicInProj1 = new Issue();
+        epicInProj1.setId(903L);
+        epicInProj1.setIssueKey("TEST-903");
+        epicInProj1.setType(IssueType.EPIC);
+        epicInProj1.setProject(project);
+
+        Issue subtaskInProj1 = new Issue();
+        subtaskInProj1.setId(904L);
+        subtaskInProj1.setIssueKey("TEST-904");
+        subtaskInProj1.setType(IssueType.SUB_TASK);
+        subtaskInProj1.setProject(project);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-901")).thenReturn(Optional.of(taskInProj1));
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("OTHER-902")).thenReturn(Optional.of(epicInProj2));
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-903")).thenReturn(Optional.of(epicInProj1));
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-904")).thenReturn(Optional.of(subtaskInProj1));
+
+        // Cross-project epic
+        assertThrows(BusinessException.class, () -> issueService.setEpic("TEST-901", "OTHER-902", user));
+        // Epic cannot have epic
+        assertThrows(BusinessException.class, () -> issueService.setEpic("TEST-903", "TEST-903", user));
+        // Subtask cannot have epic
+        assertThrows(ValidationException.class, () -> issueService.setEpic("TEST-904", "TEST-903", user));
+
+        // convertToSubtask cross-project and nested subtasks
+        assertThrows(BusinessException.class, () -> issueService.convertToSubtask("TEST-901", "OTHER-902", user));
+        when(issueRepository.findByParentIdAndDeletedAtIsNull(901L)).thenReturn(List.of(subtaskInProj1));
+        assertThrows(BusinessException.class, () -> issueService.convertToSubtask("TEST-901", "TEST-903", user));
+
+        // Cross-project parent/epic on createIssue
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(issueRepository.findById(902L)).thenReturn(Optional.of(epicInProj2));
+        CreateIssueRequest crossParentReq = new CreateIssueRequest();
+        crossParentReq.setSummary("Cross parent");
+        crossParentReq.setType(IssueType.SUB_TASK);
+        crossParentReq.setParentId(902L);
+        assertThrows(BusinessException.class, () -> issueService.createIssue(1L, crossParentReq, user));
+
+        CreateIssueRequest crossEpicReq = new CreateIssueRequest();
+        crossEpicReq.setSummary("Cross epic");
+        crossEpicReq.setType(IssueType.TASK);
+        crossEpicReq.setEpicId(902L);
+        assertThrows(BusinessException.class, () -> issueService.createIssue(1L, crossEpicReq, user));
+    }
 }

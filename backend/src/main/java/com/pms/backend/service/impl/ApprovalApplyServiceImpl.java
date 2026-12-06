@@ -21,9 +21,11 @@ import com.pms.backend.service.interfaces.IWorkflowService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -55,7 +57,7 @@ public class ApprovalApplyServiceImpl implements IApprovalApplyService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void apply(Long requestId) {
         ApprovalRequest request = requestRepository.findByIdWithDetails(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Yêu cầu duyệt không tồn tại: " + requestId));
@@ -65,6 +67,7 @@ public class ApprovalApplyServiceImpl implements IApprovalApplyService {
             return;
         }
 
+        Authentication previousAuth = SecurityContextHolder.getContext().getAuthentication();
         User performer = findLastApprover(request);
         setSecurityContext(performer);
         try {
@@ -86,7 +89,11 @@ public class ApprovalApplyServiceImpl implements IApprovalApplyService {
             requestRepository.save(request);
             notifyApplyFailed(request);
         } finally {
-            SecurityContextHolder.clearContext();
+            if (previousAuth != null) {
+                SecurityContextHolder.getContext().setAuthentication(previousAuth);
+            } else {
+                SecurityContextHolder.clearContext();
+            }
         }
     }
 

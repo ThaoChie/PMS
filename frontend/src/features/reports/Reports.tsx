@@ -92,9 +92,9 @@ export default function Reports({ role }: ReportsProps) {
               {/* Tabs */}
               <div className="flex -mb-2 space-x-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 pb-1">
                 {[
-                  { id: 'progress' as const, label: 'Tiến độ (Burn-down)' },
+                  { id: 'progress' as const, label: 'Tiến độ (Burn-down / Burn-up)' },
                   { id: 'productivity' as const, label: 'Năng suất' },
-                  { id: 'bugs' as const, label: 'Báo cáo lỗi (Bugs)' },
+                  ...(canAccessBugReport ? [{ id: 'bugs' as const, label: 'Báo cáo lỗi (Bugs)' }] : []),
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -169,7 +169,8 @@ export default function Reports({ role }: ReportsProps) {
 
             {activeTab === 'progress' && <ProgressTab from={from} to={to} metric={metric} />}
             {activeTab === 'productivity' && <ProductivityTab role={role} from={from} to={to} />}
-            {activeTab === 'bugs' && <BugReportTab role={role} from={from} to={to} />}
+            {activeTab === 'bugs' && canAccessBugReport && <BugReportTab role={role} from={from} to={to} />}
+            {activeTab === 'bugs' && !canAccessBugReport && <ProgressTab from={from} to={to} metric={metric} />}
           </>
         )}
       </div>
