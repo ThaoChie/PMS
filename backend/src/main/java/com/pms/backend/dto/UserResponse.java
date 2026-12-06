@@ -19,7 +19,11 @@ public class UserResponse {
         res.setId(user.getId());
         res.setEmail(user.getEmail());
         res.setFullName(user.getFullName());
-        res.setAvatarUrl(user.getAvatarUrl());
+        String avatarUrl = user.getAvatarUrl();
+        if (avatarUrl != null && avatarUrl.startsWith("/api/attachments/files/")) {
+            avatarUrl = "/api/users/avatars/" + avatarUrl.substring("/api/attachments/files/".length());
+        }
+        res.setAvatarUrl(avatarUrl);
         res.setPhoneNumber(user.getPhoneNumber());
         res.setAuthProvider(user.getProvider() != null ? user.getProvider().name() : "LOCAL");
         res.setStatus(user.getStatus() != null ? user.getStatus().name() : "ACTIVE");

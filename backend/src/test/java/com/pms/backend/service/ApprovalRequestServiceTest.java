@@ -333,7 +333,7 @@ public class ApprovalRequestServiceTest {
     }
 
     @Test
-    void approveRejectReminderEscalateExpireAndQueries() {
+    void approveRejectReminderEscalateExpireAndQueries() throws Exception {
         User otherPm = new User();
         otherPm.setId(2L);
         otherPm.setEmail("pm2@test.com");
@@ -409,5 +409,53 @@ public class ApprovalRequestServiceTest {
         when(memberRepository.findAll()).thenReturn(List.of(new ProjectMember(project, otherPm, ProjectRole.PM)));
         when(approvalHibernateDao.findPendingForUser(eq(2L), anyBoolean(), anyList())).thenReturn(List.of(req2));
         assertEquals(1, service.findPendingForMe().size());
+
+        // getById, sendReminder, escalate, triggerDueReminder
+        service.getById(700L);
+        verify(mapper).toResponse(req, 3L);
+        req.setStatus(ApprovalRequestStatus.PENDING);
+        s2.setStatus(ApprovalStepStatus.PENDING);
+        when(requestRepository.findByIdWithDetails(701L)).thenReturn(Optional.of(req2));
+        req2.setStatus(ApprovalRequestStatus.PENDING);
+        service.sendReminder(701L);
+        service.escalate(701L);
+        assertTrue(service.triggerDueReminder().contains("camunda.enabled"));
+
+        // WORKFLOW_CONFIG_CHANGE validation
+        when(projectRepository.findById(100L)).thenReturn(Optional.of(project));
+        com.pms.backend.dto.CreateApprovalRequestRequest wfCreate = new com.pms.backend.dto.CreateApprovalRequestRequest();
+        wfCreate.setType("WORKFLOW_CONFIG_CHANGE");
+        wfCreate.setPayload(null);
+        assertThrows(BusinessException.class, () -> service.create(100L, wfCreate));
+
+        wfCreate.setPayload(java.util.Map.of("statuses", List.of()));
+        assertThrows(BusinessException.class, () -> service.create(100L, wfCreate));
+
+        wfCreate.setPayload(java.util.Map.of("statuses", List.of(java.util.Map.of("name", "Todo"))));
+        lenient().when(objectMapper.writeValueAsString(any())).thenReturn("{\"statuses\":[{\"name\":\"Todo\"}]}");
+        com.pms.backend.dto.SaveWorkflowRequest sw = new com.pms.backend.dto.SaveWorkflowRequest();
+        sw.setStatuses(List.of(new com.pms.backend.dto.WorkflowStatusDto()));
+        lenient().when(objectMapper.readValue(anyString(), eq(com.pms.backend.dto.SaveWorkflowRequest.class))).thenReturn(sw);
+        when(memberRepository.findByProjectIdAndUserId(100L, 3L))
+                .thenReturn(Optional.of(new ProjectMember(project, admin, ProjectRole.PM)));
+        when(requestRepository.save(any(ApprovalRequest.class))).thenAnswer(inv -> {
+            ApprovalRequest ar = inv.getArgument(0);
+            ar.setId(900L);
+            return ar;
+        });
+        when(appAdminRepository.findAllAdminUserIds()).thenReturn(List.of(99L));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(admin));
+        service.create(100L, wfCreate);
+        verify(requestRepository, atLeastOnce()).save(any(ApprovalRequest.class));
+
+        // triggerDueReminder when RuntimeService is available
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<org.flowable.engine.RuntimeService> provider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.flowable.engine.RuntimeService runtimeService = mock(org.flowable.engine.RuntimeService.class);
+        when(provider.getIfAvailable()).thenReturn(runtimeService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "runtimeServiceProvider", provider);
+        assertTrue(service.triggerDueReminder().contains("due-date-reminder"));
+        verify(runtimeService).startProcessInstanceByKey("due-date-reminder");
     }
 }

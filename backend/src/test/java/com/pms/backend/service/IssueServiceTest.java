@@ -776,4 +776,260 @@ public class IssueServiceTest {
         assertThrows(com.pms.backend.exception.BusinessException.class,
                 () -> issueService.uploadAttachment("PROJ1-600", txtFile, user));
     }
+
+    @Test
+    void testShareIssueAndProjectQueries() {
+        Issue issue = new Issue();
+        issue.setId(700L);
+        issue.setIssueKey("TEST-700");
+        issue.setSummary("Shareable Task");
+        issue.setProject(project);
+        issue.setStatus(todoStatus);
+        issue.setReporter(user);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-700")).thenReturn(Optional.of(issue));
+        when(appProperties.getFrontendUrl()).thenReturn("https://pms.example.com/");
+
+        // Empty recipients returns empty warnings
+        ShareIssueRequest emptyReq = new ShareIssueRequest();
+        emptyReq.setRecipients(List.of());
+        ShareIssueResponse emptyResp = issueService.shareIssue("TEST-700", emptyReq, user);
+        assertTrue(emptyResp.getWarnings().isEmpty());
+
+        // Recipients: internal non-member by ID + external email
+        User nonMember = new User();
+        nonMember.setId(88L);
+        nonMember.setEmail("nonmember@example.com");
+        nonMember.setFullName("Non Member");
+
+        when(userRepository.findById(88L)).thenReturn(Optional.of(nonMember));
+        when(memberRepository.existsByProjectIdAndUserId(1L, 88L)).thenReturn(false);
+        when(userRepository.findByEmailIgnoreCase("outsider@example.com")).thenReturn(Optional.empty());
+
+        ShareIssueRequest req = new ShareIssueRequest();
+        req.setRecipients(List.of("88", "outsider@example.com", "  "));
+        req.setNote("Please check this");
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "notificationRepository", notificationRepository);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "mailService", mailService);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "appProperties", appProperties);
+
+        ShareIssueResponse resp = issueService.shareIssue("TEST-700", req, user);
+        assertEquals(2, resp.getWarnings().size());
+        verify(notificationRepository, times(1)).save(any());
+        verify(mailService, times(2)).sendMailAsync(anyString(), anyString(), eq("notification"), anyMap());
+
+        // getProjectIssues delegates to repository
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        when(issueRepository.findFilteredIssues(eq(1L), isNull(), isNull(), isNull(), isNull(), eq(pageable)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(issue)));
+        var page = issueService.getProjectIssues(1L, null, null, null, null, pageable);
+        assertEquals(1, page.getTotalElements());
+    }
+
+    @Test
+    void testIssueServiceValidationsAndExtraBranches() {
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+
+        // createIssue validations
+        CreateIssueRequest r1 = new CreateIssueRequest();
+        r1.setSummary("  ");
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setSummary("Valid");
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setType(IssueType.TASK);
+        r1.setOriginalEstimateMin(-5);
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setOriginalEstimateMin(null);
+        r1.setEstimates("bad-fmt");
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setEstimates(null);
+        r1.setAssigneeId(99L);
+        User nonMember = new User();
+        nonMember.setId(99L);
+        when(userRepository.findById(99L)).thenReturn(Optional.of(nonMember));
+        when(memberRepository.existsByProjectIdAndUserId(1L, 99L)).thenReturn(false);
+        assertThrows(BusinessException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setAssigneeId(null);
+        r1.setType(IssueType.SUB_TASK);
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
+
+        r1.setType(IssueType.TASK);
+        r1.setEpicId(500L);
+        Issue notEpic = new Issue();
+        notEpic.setId(500L);
+        notEpic.setType(IssueType.TASK);
+        when(issueRepository.findById(500L)).thenReturn(Optional.of(notEpic));
+        assertThrows(BusinessException.class, () -> issueService.createIssue(1L, r1, user));
+
+        // updateIssue validations & watcher/event notifications
+        Issue existing = new Issue();
+        existing.setId(800L);
+        existing.setIssueKey("TEST-800");
+        existing.setSummary("Old");
+        existing.setType(IssueType.TASK);
+        existing.setProject(project);
+        existing.setStatus(todoStatus);
+        existing.setOriginalEstimateMin(60);
+        existing.setRemainingEstimateMin(60);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-800")).thenReturn(Optional.of(existing));
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdateIssueRequest badUp = new UpdateIssueRequest();
+        badUp.setOriginalEstimateMin(-1);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", badUp, user));
+
+        UpdateIssueRequest badRem = new UpdateIssueRequest();
+        badRem.setRemainingEstimateMin(-1);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", badRem, user));
+
+        UpdateIssueRequest badEst = new UpdateIssueRequest();
+        badEst.setEstimates("bad");
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", badEst, user));
+
+        UpdateIssueRequest overRem = new UpdateIssueRequest();
+        overRem.setOriginalEstimateMin(30);
+        overRem.setRemainingEstimateMin(60);
+        assertThrows(BusinessException.class, () -> issueService.updateIssue("TEST-800", overRem, user));
+        existing.setOriginalEstimateMin(60);
+        existing.setRemainingEstimateMin(60);
+
+        UpdateIssueRequest blankSum = new UpdateIssueRequest();
+        blankSum.setSummary("   ");
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", blankSum, user));
+
+        UpdateIssueRequest toSub = new UpdateIssueRequest();
+        toSub.setType(IssueType.SUB_TASK);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", toSub, user));
+
+        UpdateIssueRequest pastDue = new UpdateIssueRequest();
+        pastDue.setDueDate(LocalDate.now().minusDays(2));
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("TEST-800", pastDue, user));
+
+        IWatcherService watcherService = mock(IWatcherService.class);
+        ProjectEventService eventService = mock(ProjectEventService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "watcherService", watcherService);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "projectEventService", eventService);
+        User watcher = new User();
+        watcher.setId(77L);
+        watcher.setFullName("Watcher");
+        when(watcherService.getWatchers(800L)).thenReturn(List.of(watcher));
+
+        UpdateIssueRequest clearEst = new UpdateIssueRequest();
+        clearEst.setEstimates("");
+        clearEst.setSummary("Updated Summary");
+        issueService.updateIssue("TEST-800", clearEst, user);
+        assertEquals(0, existing.getOriginalEstimateMin());
+        verify(eventService).publishIssueEvent(1L, "update", "TEST-800", 800L);
+
+        // linkIssue: duplicates & blocked by
+        Issue target = new Issue();
+        target.setId(801L);
+        target.setIssueKey("TEST-801");
+        target.setProject(project);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-801")).thenReturn(Optional.of(target));
+        when(projectSecurity.isMember(1L)).thenReturn(true);
+        when(linkRepository.findAllLinksForIssue(800L)).thenReturn(List.of());
+        when(linkRepository.findAllLinksForIssue(801L)).thenReturn(List.of());
+        issueService.linkIssue("TEST-800", "TEST-801", "duplicates", user);
+        issueService.linkIssue("TEST-800", "TEST-801", "is blocked by", user);
+
+        // uploadAttachment: GIF & WEBP
+        AppProperties.Upload uploadCfg = new AppProperties.Upload();
+        uploadCfg.setMaxFileSize(10_000_000L);
+        when(appProperties.getUpload()).thenReturn(uploadCfg);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "appProperties", appProperties);
+        when(fileStorageService.uploadFile(any())).thenReturn("stored.bin");
+        when(fileStorageService.getFileUrl("stored.bin")).thenReturn("/api/attachments/files/stored.bin");
+        when(attachmentRepository.save(any(IssueAttachment.class))).thenAnswer(inv -> {
+            IssueAttachment a = inv.getArgument(0);
+            a.setId(555L);
+            return a;
+        });
+
+        MockMultipartFile gifFile = new MockMultipartFile("file", "a.gif", "image/gif", "GIF89a12345".getBytes());
+        assertNotNull(issueService.uploadAttachment("TEST-800", gifFile, user));
+
+        MockMultipartFile webpFile = new MockMultipartFile("file", "a.webp", "image/webp", "RIFF1234WEBP".getBytes());
+        assertNotNull(issueService.uploadAttachment("TEST-800", webpFile, user));
+
+        // convertToIssue validation
+        assertThrows(ValidationException.class, () -> issueService.convertToIssue("TEST-800", IssueType.TASK, user));
+
+        // setEpic branches
+        Issue epicIssue = new Issue();
+        epicIssue.setId(802L);
+        epicIssue.setIssueKey("TEST-802");
+        epicIssue.setType(IssueType.EPIC);
+        epicIssue.setProject(project);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-802")).thenReturn(Optional.of(epicIssue));
+
+        assertThrows(BusinessException.class, () -> issueService.setEpic("TEST-800", "TEST-800", user));
+        assertThrows(BusinessException.class, () -> issueService.setEpic("TEST-800", "TEST-801", user));
+        issueService.setEpic("TEST-800", "TEST-802", user);
+        assertEquals(epicIssue, existing.getEpic());
+        issueService.setEpic("TEST-800", null, user);
+        assertNull(existing.getEpic());
+
+        // convertToSubtask branches
+        Issue subParent = new Issue();
+        subParent.setId(803L);
+        subParent.setIssueKey("TEST-803");
+        subParent.setType(IssueType.SUB_TASK);
+        subParent.setProject(project);
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-803")).thenReturn(Optional.of(subParent));
+        assertThrows(BusinessException.class, () -> issueService.convertToSubtask("TEST-800", "TEST-803", user));
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-801")).thenReturn(Optional.of(target));
+        issueService.convertToSubtask("TEST-800", "TEST-801", user);
+        assertEquals(IssueType.SUB_TASK, existing.getType());
+
+        // findIssue blank
+        assertThrows(ResourceNotFoundException.class, () -> issueService.getIssueDetail("  ", user));
+
+        // deleteIssue with parent and child subtask
+        existing.setParent(target);
+        Issue childSub = new Issue();
+        childSub.setId(804L);
+        childSub.setIssueKey("TEST-804");
+        when(issueRepository.findByParentIdAndDeletedAtIsNull(800L)).thenReturn(List.of(childSub));
+        issueService.deleteIssue("TEST-800", user);
+        assertNotNull(childSub.getDeletedAt());
+        verify(eventService).publishIssueEvent(1L, "delete", "TEST-800", 800L);
+        verify(eventService, atLeastOnce()).publishIssueEvent(1L, "update", "TEST-801", 801L);
+
+        // removeLink not found
+        when(linkRepository.findById(9999L)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> issueService.removeLink("TEST-800", 9999L, user));
+
+        // getIssueDetail with numeric key and links
+        when(issueRepository.findById(801L)).thenReturn(Optional.of(target));
+        when(linkRepository.findAllLinksForIssue(801L)).thenReturn(List.of());
+        assertNotNull(issueService.getIssueDetail("801", user));
+
+        // updateIssue with customFields diff tracking
+        ICustomFieldService cfService = mock(ICustomFieldService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(issueService, "customFieldService", cfService);
+        com.pms.backend.dto.CustomFieldValueDto oldCf = new com.pms.backend.dto.CustomFieldValueDto();
+        oldCf.setFieldKey("env");
+        oldCf.setFieldName("Env");
+        oldCf.setValue("DEV");
+        com.pms.backend.dto.CustomFieldValueDto newCf = new com.pms.backend.dto.CustomFieldValueDto();
+        newCf.setFieldKey("env");
+        newCf.setFieldName("Env");
+        newCf.setValue("PROD");
+        when(cfService.getIssueCustomFields(801L, 1L))
+                .thenReturn(List.of(oldCf))
+                .thenReturn(List.of(newCf))
+                .thenReturn(List.of(newCf));
+
+        UpdateIssueRequest cfReq = new UpdateIssueRequest();
+        cfReq.setCustomFields(java.util.Map.of("env", "PROD"));
+        var cfRes = issueService.updateIssue("801", cfReq, user);
+        assertEquals(1, cfRes.getCustomFields().size());
+    }
 }

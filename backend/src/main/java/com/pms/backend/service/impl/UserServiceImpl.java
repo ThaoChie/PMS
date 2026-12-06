@@ -48,14 +48,32 @@ public class UserServiceImpl implements IUserService {
     @Transactional
     public User updateProfile(Long userId, UpdateProfileRequest request) {
         User user = getUserById(userId);
-        if (request.getFullName() != null && !request.getFullName().isBlank()) {
-            user.setFullName(request.getFullName().trim());
+        if (request.getFullName() != null) {
+            String trimmedName = request.getFullName().trim();
+            if (trimmedName.isEmpty()) {
+                throw new com.pms.backend.exception.ValidationException("Họ và tên không được để trống");
+            }
+            if (trimmedName.length() > 100) {
+                throw new com.pms.backend.exception.ValidationException("Họ và tên không được vượt quá 100 ký tự");
+            }
+            user.setFullName(trimmedName);
         }
         if (request.getPhoneNumber() != null) {
-            user.setPhoneNumber(request.getPhoneNumber().trim());
+            String trimmedPhone = request.getPhoneNumber().trim();
+            if (trimmedPhone.length() > 20) {
+                throw new com.pms.backend.exception.ValidationException("Số điện thoại không được vượt quá 20 ký tự");
+            }
+            if (!trimmedPhone.isEmpty() && !trimmedPhone.matches("^[0-9+\\-\\s().]{1,20}$")) {
+                throw new com.pms.backend.exception.ValidationException("Số điện thoại không hợp lệ");
+            }
+            user.setPhoneNumber(trimmedPhone);
         }
         if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
-            user.setAvatarUrl(request.getAvatarUrl().trim());
+            String trimmedAvatar = request.getAvatarUrl().trim();
+            if (trimmedAvatar.length() > 500) {
+                throw new com.pms.backend.exception.ValidationException("Đường dẫn ảnh đại diện quá dài");
+            }
+            user.setAvatarUrl(trimmedAvatar);
         }
         return userRepository.save(user);
     }
@@ -64,7 +82,7 @@ public class UserServiceImpl implements IUserService {
     public String updateAvatar(Long userId, MultipartFile file) {
         fileValidator.validateImage(file);
         String fileName = fileStorageService.uploadFile(file);
-        String fileUrl = fileStorageService.getFileUrl(fileName);
+        String fileUrl = "/api/users/avatars/" + fileName;
 
         User user = getUserById(userId);
         user.setAvatarUrl(fileUrl);

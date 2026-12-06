@@ -58,7 +58,12 @@ export default function MemberTable({
             <tr key={member.id} className="hover:bg-[#FAFAFA] transition-colors">
               <td className="px-5 py-3.5">
                 <div className="flex items-center gap-3">
-                  <UserAvatar initials={member.initials} size="sm" />
+                  <UserAvatar
+                    initials={member.initials}
+                    name={member.name}
+                    avatarUrl={member.avatarUrl}
+                    size="sm"
+                  />
                   <span className="text-sm font-medium text-[#1A1A1A]">{member.name}</span>
                 </div>
               </td>

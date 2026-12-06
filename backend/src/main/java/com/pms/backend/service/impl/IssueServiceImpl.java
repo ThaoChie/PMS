@@ -136,14 +136,15 @@ public class IssueServiceImpl implements IIssueService {
             if (remEst == 0) remEst = parsed;
         }
 
-        // Rule BR-ISS-03: Remaining <= Original
-        if (origEst > 0 && remEst > origEst) {
-            throw new BusinessException(ErrorCode.ESTIMATE_INVALID, "Remaining estimate cannot exceed original estimate");
+        // Rule BR-ISS-03: Remaining <= Original (bao gồm cả trường hợp original = 0)
+        if (remEst > origEst) {
+            throw new BusinessException(ErrorCode.ESTIMATE_INVALID, "Thời gian còn lại không được vượt quá ước lượng ban đầu");
         }
 
-        // Rule A-15: Due Date >= today when setting
-        if (request.getDueDate() != null && request.getDueDate().isBefore(LocalDate.now())) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Due date cannot be in the past");
+        // Rule A-15: Due Date >= today (Asia/Ho_Chi_Minh) when setting
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (request.getDueDate() != null && request.getDueDate().isBefore(today)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Hạn chót phải lớn hơn hoặc bằng ngày hiện tại");
         }
 
         Issue issue = new Issue();
@@ -222,10 +223,14 @@ public class IssueServiceImpl implements IIssueService {
 
         // Record initial status history
         if (initialStatus != null) {
-            historyRepository.save(new IssueStatusHistory(saved, null, initialStatus, currentUser, "Issue created"));
+            historyRepository.save(new IssueStatusHistory(saved, null, initialStatus, currentUser, "Khởi tạo công việc " + saved.getIssueKey()));
         }
 
-        auditService.log("CREATE_ISSUE", "ISSUE", saved.getId(), projectId, null, "Created issue " + saved.getIssueKey());
+        auditService.log("CREATE_ISSUE", "ISSUE", saved.getId(), projectId, null, "Khởi tạo công việc " + saved.getIssueKey());
+        if (saved.getParent() != null) {
+            auditService.log("ADD_SUBTASK", "ISSUE", saved.getParent().getId(), projectId, saved.getParent().getIssueKey(),
+                    "Đã thêm công việc con " + saved.getIssueKey() + ": " + saved.getSummary());
+        }
 
         // Notify assignee if not self
         if (saved.getAssignee() != null && !saved.getAssignee().getId().equals(currentUser.getId())) {
@@ -335,7 +340,9 @@ public class IssueServiceImpl implements IIssueService {
         Priority oldPriority = issue.getPriority();
         LocalDate oldDueDate = issue.getDueDate();
         Integer oldOriginalMin = issue.getOriginalEstimateMin();
+        Integer oldRemainingMin = issue.getRemainingEstimateMin();
         String oldEnvironment = issue.getEnvironment();
+        String oldResolution = issue.getResolution();
         String oldAssigneeName = issue.getAssignee() != null ? issue.getAssignee().getFullName() : "Chưa phân công";
         String oldLabels = issue.getLabels() != null
                 ? issue.getLabels().stream().map(Label::getName).sorted().collect(Collectors.joining(", "))
@@ -355,9 +362,6 @@ public class IssueServiceImpl implements IIssueService {
         if (request.getRemainingEstimateMin() != null) {
             if (request.getRemainingEstimateMin() < 0) {
                 throw new ValidationException("Thời gian còn lại không được âm");
-            }
-            if (issue.getOriginalEstimateMin() > 0 && request.getRemainingEstimateMin() > issue.getOriginalEstimateMin()) {
-                throw new BusinessException(ErrorCode.ESTIMATE_INVALID, "Remaining estimate cannot exceed original estimate");
             }
             issue.setRemainingEstimateMin(request.getRemainingEstimateMin());
         }
@@ -382,12 +386,15 @@ public class IssueServiceImpl implements IIssueService {
         }
         int effectiveOriginal = issue.getOriginalEstimateMin() != null ? issue.getOriginalEstimateMin() : 0;
         int effectiveRemaining = issue.getRemainingEstimateMin() != null ? issue.getRemainingEstimateMin() : 0;
-        if (effectiveOriginal > 0 && effectiveRemaining > effectiveOriginal) {
+        if (effectiveRemaining > effectiveOriginal) {
             throw new BusinessException(ErrorCode.ESTIMATE_INVALID, "Thời gian còn lại không được vượt quá ước lượng ban đầu");
         }
 
-        if (request.getSummary() != null && !request.getSummary().isBlank()) {
+        if (request.getSummary() != null) {
             String trimmedSummary = request.getSummary().trim();
+            if (trimmedSummary.isEmpty()) {
+                throw new ValidationException("Tên công việc không được để trống");
+            }
             if (trimmedSummary.length() > 255) {
                 throw new ValidationException("Tên công việc không được vượt quá 255 ký tự");
             }
@@ -403,6 +410,15 @@ public class IssueServiceImpl implements IIssueService {
             }
             if (!currentlySubtask && request.getType() == IssueType.SUB_TASK) {
                 throw new ValidationException("Không thể đổi trực tiếp sang Sub-task. Vui lòng sử dụng chức năng 'Chuyển thành Subtask'.");
+            }
+            if (issue.getType() == IssueType.EPIC && request.getType() != IssueType.EPIC) {
+                List<Issue> epicChildren = issueRepository.findByEpicIdAndDeletedAtIsNull(issue.getId());
+                if (epicChildren != null && !epicChildren.isEmpty()) {
+                    throw new ValidationException("Không thể đổi loại của Epic đang chứa công việc con. Vui lòng gỡ liên kết các công việc con trước.");
+                }
+            }
+            if (request.getType() == IssueType.EPIC && issue.getEpic() != null) {
+                throw new ValidationException("Không thể đổi công việc đang thuộc một Epic thành Epic. Vui lòng gỡ liên kết Epic cha trước.");
             }
             issue.setType(request.getType());
         }
@@ -464,7 +480,13 @@ public class IssueServiceImpl implements IIssueService {
             issue.setLabels(labelSet);
         }
 
+        Map<String, CustomFieldValueDto> oldCustomFieldMap = new LinkedHashMap<>();
         if (customFieldService != null && request.getCustomFields() != null) {
+            for (CustomFieldValueDto cf : customFieldService.getIssueCustomFields(issue.getId(), issue.getProject().getId())) {
+                if (cf.getFieldKey() != null) {
+                    oldCustomFieldMap.put(cf.getFieldKey(), cf);
+                }
+            }
             customFieldService.validateAndSaveIssueCustomFields(issue, request.getCustomFields(), false);
         }
 
@@ -490,8 +512,18 @@ public class IssueServiceImpl implements IIssueService {
             String newEst = saved.getOriginalEstimateMin() != null && saved.getOriginalEstimateMin() > 0 ? DurationParser.formatMinutes(saved.getOriginalEstimateMin()) : "Trống";
             changeDetails.add("Ước tính: " + oldEst + " → " + newEst);
         }
+        if (!Objects.equals(oldRemainingMin, saved.getRemainingEstimateMin())) {
+            String oldRem = oldRemainingMin != null && oldRemainingMin > 0 ? DurationParser.formatMinutes(oldRemainingMin) : "0m";
+            String newRem = saved.getRemainingEstimateMin() != null && saved.getRemainingEstimateMin() > 0 ? DurationParser.formatMinutes(saved.getRemainingEstimateMin()) : "0m";
+            changeDetails.add("Thời gian còn lại: " + oldRem + " → " + newRem);
+        }
         if (!Objects.equals(oldEnvironment, saved.getEnvironment())) {
             changeDetails.add("Môi trường: " + (oldEnvironment != null ? oldEnvironment : "Trống") + " → " + (saved.getEnvironment() != null ? saved.getEnvironment() : "Trống"));
+        }
+        if (!Objects.equals(oldResolution, saved.getResolution())) {
+            String oldResLabel = oldResolution != null && !oldResolution.isBlank() ? oldResolution : "Trống";
+            String newResLabel = saved.getResolution() != null && !saved.getResolution().isBlank() ? saved.getResolution() : "Trống";
+            changeDetails.add("Kết quả xử lý: " + oldResLabel + " → " + newResLabel);
         }
         String newAssigneeName = saved.getAssignee() != null ? saved.getAssignee().getFullName() : "Chưa phân công";
         if (!Objects.equals(oldAssigneeName, newAssigneeName)) {
@@ -503,10 +535,40 @@ public class IssueServiceImpl implements IIssueService {
         if (!Objects.equals(oldLabels, newLabels)) {
             changeDetails.add("Nhãn: " + (oldLabels.isEmpty() ? "Trống" : oldLabels) + " → " + (newLabels.isEmpty() ? "Trống" : newLabels));
         }
+        if (customFieldService != null && request.getCustomFields() != null) {
+            for (CustomFieldValueDto newCf : customFieldService.getIssueCustomFields(saved.getId(), saved.getProject().getId())) {
+                String key = newCf.getFieldKey();
+                if (key == null) continue;
+                CustomFieldValueDto oldCf = oldCustomFieldMap.get(key);
+                String oldVal = oldCf != null && oldCf.getValue() != null ? oldCf.getValue().trim() : "";
+                String newVal = newCf.getValue() != null ? newCf.getValue().trim() : "";
+                if (!Objects.equals(oldVal, newVal)) {
+                    String label = newCf.getFieldName() != null && !newCf.getFieldName().isBlank() ? newCf.getFieldName() : key;
+                    changeDetails.add(label + ": " + (oldVal.isEmpty() ? "Trống" : oldVal) + " → " + (newVal.isEmpty() ? "Trống" : newVal));
+                }
+            }
+        }
         String auditSummary = changeDetails.isEmpty()
                 ? "Cập nhật công việc " + saved.getIssueKey()
                 : String.join("\n", changeDetails);
         auditService.log("UPDATE_ISSUE", "ISSUE", saved.getId(), saved.getProject().getId(), null, auditSummary);
+        if (!changeDetails.isEmpty() && watcherService != null && currentUser != null) {
+            List<User> watcherRecipients = new ArrayList<>(watcherService.getWatchers(saved.getId()));
+            watcherRecipients.removeIf(u -> u == null || u.getId().equals(currentUser.getId()));
+            if (!watcherRecipients.isEmpty()) {
+                String summaryLine = String.join("; ", changeDetails);
+                if (summaryLine.length() > 160) summaryLine = summaryLine.substring(0, 157) + "...";
+                notificationService.notify(
+                        NotificationType.STATUS_CHANGED,
+                        watcherRecipients,
+                        "Công việc đã cập nhật: " + saved.getIssueKey(),
+                        currentUser.getFullName() + " đã cập nhật " + saved.getIssueKey() + ": " + summaryLine,
+                        "/projects/" + saved.getProject().getProjectKey() + "/issues/" + saved.getIssueKey(),
+                        saved.getIssueKey(),
+                        currentUser
+                );
+            }
+        }
 
         IssueResponse res = IssueResponse.from(saved);
         if (customFieldService != null) {
@@ -538,7 +600,11 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         issueRepository.save(issue);
-        auditService.log("DELETE_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(), "Soft deleted issue and " + subtasks.size() + " subtasks");
+        auditService.log("DELETE_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(), "Đã xóa công việc và " + subtasks.size() + " công việc con");
+        if (issue.getParent() != null) {
+            auditService.log("REMOVE_SUBTASK", "ISSUE", issue.getParent().getId(), issue.getProject().getId(), issue.getParent().getIssueKey(),
+                    "Đã xóa công việc con " + issue.getIssueKey() + ": " + issue.getSummary());
+        }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "delete", issue.getIssueKey(), issue.getId());
             if (issue.getParent() != null) {
@@ -552,6 +618,7 @@ public class IssueServiceImpl implements IIssueService {
         Issue issue = findIssue(issueKey);
 
         projectSecurity.assertProjectWritable(issue.getProject());
+        String oldAssigneeName = issue.getAssignee() != null ? issue.getAssignee().getFullName() : "Chưa phân công";
 
         if (assigneeId == null || assigneeId <= 0) {
             issue.setAssignee(null);
@@ -580,7 +647,9 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         issueRepository.save(issue);
-        auditService.log("ASSIGN_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Assigned to user ID: " + assigneeId);
+        String newAssigneeName = issue.getAssignee() != null ? issue.getAssignee().getFullName() : "Chưa phân công";
+        auditService.log("ASSIGN_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), null,
+                "Người thực hiện: " + oldAssigneeName + " → " + newAssigneeName);
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "assign", issue.getIssueKey(), issue.getId());
         }
@@ -649,7 +718,22 @@ public class IssueServiceImpl implements IIssueService {
         IssueLink link = new IssueLink(effectiveSource, effectiveTarget, linkType);
         linkRepository.save(link);
 
-        auditService.log("LINK_ISSUE", "ISSUE", source.getId(), source.getProject().getId(), null, "Linked " + source.getIssueKey() + " -> " + target.getIssueKey() + " (" + linkType + ")");
+        String sourceLinkLabel = switch (linkType) {
+            case BLOCKS -> reverseBlockedBy ? "Bị chặn bởi" : "Chặn";
+            case DUPLICATES -> "Trùng lặp với";
+            default -> "Liên quan đến";
+        };
+        String targetLinkLabel = switch (linkType) {
+            case BLOCKS -> reverseBlockedBy ? "Chặn" : "Bị chặn bởi";
+            case DUPLICATES -> "Trùng lặp với";
+            default -> "Liên quan đến";
+        };
+        auditService.log("LINK_ISSUE", "ISSUE", source.getId(), source.getProject().getId(), source.getIssueKey(),
+                "Đã liên kết tới " + target.getIssueKey() + " (" + sourceLinkLabel + ")");
+        if (!source.getId().equals(target.getId())) {
+            auditService.log("LINK_ISSUE", "ISSUE", target.getId(), target.getProject().getId(), target.getIssueKey(),
+                    "Được liên kết từ " + source.getIssueKey() + " (" + targetLinkLabel + ")");
+        }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(source.getProject().getId(), "update", source.getIssueKey(), source.getId());
             if (!source.getId().equals(target.getId())) {
@@ -673,11 +757,22 @@ public class IssueServiceImpl implements IIssueService {
             throw new ResourceNotFoundException("Liên kết không thuộc công việc " + issueKey);
         }
 
+        Issue otherIssue = (link.getSourceIssue() != null && issue.getId().equals(link.getSourceIssue().getId()))
+                ? link.getTargetIssue()
+                : link.getSourceIssue();
         linkRepository.delete(link);
+        String otherKey = otherIssue != null ? otherIssue.getIssueKey() : ("#" + linkId);
         auditService.log("UNLINK_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issue.getIssueKey(),
-                "Unlinked link #" + linkId + " on " + issue.getIssueKey());
+                "Đã gỡ liên kết với " + otherKey);
+        if (otherIssue != null && !otherIssue.getId().equals(issue.getId())) {
+            auditService.log("UNLINK_ISSUE", "ISSUE", otherIssue.getId(), otherIssue.getProject().getId(), otherIssue.getIssueKey(),
+                    "Đã gỡ liên kết từ " + issue.getIssueKey());
+        }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
+            if (otherIssue != null && !otherIssue.getId().equals(issue.getId())) {
+                projectEventService.publishIssueEvent(otherIssue.getProject().getId(), "update", otherIssue.getIssueKey(), otherIssue.getId());
+            }
         }
     }
 
@@ -686,6 +781,7 @@ public class IssueServiceImpl implements IIssueService {
         Issue issue = findIssue(issueKey);
 
         projectSecurity.assertProjectWritable(issue.getProject());
+        String oldEpicKey = issue.getEpic() != null ? issue.getEpic().getIssueKey() : "Trống";
 
         if (epicKey == null || epicKey.isBlank()) {
             issue.setEpic(null);
@@ -706,7 +802,9 @@ public class IssueServiceImpl implements IIssueService {
         }
 
         issueRepository.save(issue);
-        auditService.log("SET_EPIC", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Set epic to: " + epicKey);
+        String newEpicKey = (epicKey != null && !epicKey.isBlank()) ? epicKey.trim() : "Trống";
+        auditService.log("SET_EPIC", "ISSUE", issue.getId(), issue.getProject().getId(), null,
+                "Liên kết Epic: " + oldEpicKey + " → " + newEpicKey);
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
         }
@@ -751,6 +849,9 @@ public class IssueServiceImpl implements IIssueService {
         req.setCustomFields(customFields);
 
         IssueResponse res = createIssue(parent.getProject().getId(), req, currentUser);
+        if (projectEventService != null) {
+            projectEventService.publishIssueEvent(parent.getProject().getId(), "update", parent.getIssueKey(), parent.getId());
+        }
         SubtaskResponse stRes = new SubtaskResponse();
         stRes.setId(res.getId());
         stRes.setKey(res.getKey());
@@ -807,7 +908,7 @@ public class IssueServiceImpl implements IIssueService {
         attachment.setUploadedBy(currentUser);
 
         IssueAttachment saved = attachmentRepository.save(attachment);
-        auditService.log("UPLOAD_ATTACHMENT", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Uploaded attachment: " + saved.getFileName());
+        auditService.log("UPLOAD_ATTACHMENT", "ISSUE", issue.getId(), issue.getProject().getId(), null, "Đã tải lên tệp đính kèm: " + saved.getFileName());
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
         }
@@ -885,7 +986,7 @@ public class IssueServiceImpl implements IIssueService {
 
         fileStorageService.deleteFile(attachment.getFileUrl());
         attachmentRepository.delete(attachment);
-        auditService.log("DELETE_ATTACHMENT", "ISSUE", attachment.getIssue().getId(), attachment.getIssue().getProject().getId(), null, "Deleted attachment: " + attachment.getFileName());
+        auditService.log("DELETE_ATTACHMENT", "ISSUE", attachment.getIssue().getId(), attachment.getIssue().getProject().getId(), null, "Đã xóa tệp đính kèm: " + attachment.getFileName());
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
         }
@@ -903,11 +1004,15 @@ public class IssueServiceImpl implements IIssueService {
         );
 
         if (auditLogRepository != null) {
+            boolean hasInitialStatusHistory = combined.stream().anyMatch(h -> h.getFromStatus() == null);
             List<AuditLog> logs = auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtAsc("ISSUE", issue.getId());
             Map<String, UserResponse> userCache = new HashMap<>();
             for (AuditLog al : logs) {
                 String action = al.getAction() != null ? al.getAction() : "";
                 if ("CHANGE_STATUS".equals(action) || "APPROVE_ISSUE".equals(action) || "REJECT_ISSUE".equals(action)) {
+                    continue;
+                }
+                if ("CREATE_ISSUE".equals(action) && hasInitialStatusHistory) {
                     continue;
                 }
                 IssueStatusHistoryResponse item = new IssueStatusHistoryResponse();
@@ -953,6 +1058,8 @@ public class IssueServiceImpl implements IIssueService {
             case "DELETE_COMMENT" -> "Xóa bình luận";
             case "CONVERT_TO_SUBTASK" -> "Chuyển thành Subtask";
             case "CONVERT_TO_ISSUE" -> "Tách thành công việc";
+            case "ADD_SUBTASK" -> "Thêm công việc con";
+            case "REMOVE_SUBTASK" -> "Gỡ công việc con";
             case "SHARE_ISSUE" -> "Chia sẻ công việc";
             default -> action;
         };
@@ -992,7 +1099,9 @@ public class IssueServiceImpl implements IIssueService {
         issueRepository.save(issue);
 
         auditService.log("CONVERT_TO_SUBTASK", "ISSUE", issue.getId(), issue.getProject().getId(), issueKey,
-                "Converted " + issueKey + " to subtask of " + parentKey);
+                "Đã chuyển " + issueKey + " thành công việc con của " + parentKey);
+        auditService.log("ADD_SUBTASK", "ISSUE", parent.getId(), parent.getProject().getId(), parentKey,
+                "Đã thêm công việc con " + issueKey + ": " + issue.getSummary());
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
             projectEventService.publishIssueEvent(parent.getProject().getId(), "update", parent.getIssueKey(), parent.getId());
@@ -1020,11 +1129,23 @@ public class IssueServiceImpl implements IIssueService {
         issueRepository.save(issue);
 
         auditService.log("CONVERT_TO_ISSUE", "ISSUE", issue.getId(), issue.getProject().getId(), issueKey,
-                "Converted subtask " + issueKey + " to standalone issue (" + newType + ")");
+                "Đã tách công việc con " + issueKey + " thành công việc độc lập (" + newType + ")");
+        if (oldParent != null) {
+            Long parentProjId = oldParent.getProject() != null
+                    ? oldParent.getProject().getId()
+                    : (issue.getProject() != null ? issue.getProject().getId() : null);
+            auditService.log("REMOVE_SUBTASK", "ISSUE", oldParent.getId(), parentProjId, oldParent.getIssueKey(),
+                    "Đã tách công việc con " + issueKey + " khỏi danh sách công việc phụ");
+        }
         if (projectEventService != null) {
             projectEventService.publishIssueEvent(issue.getProject().getId(), "update", issue.getIssueKey(), issue.getId());
             if (oldParent != null) {
-                projectEventService.publishIssueEvent(oldParent.getProject().getId(), "update", oldParent.getIssueKey(), oldParent.getId());
+                Long parentProjId = oldParent.getProject() != null
+                        ? oldParent.getProject().getId()
+                        : (issue.getProject() != null ? issue.getProject().getId() : null);
+                if (parentProjId != null) {
+                    projectEventService.publishIssueEvent(parentProjId, "update", oldParent.getIssueKey(), oldParent.getId());
+                }
             }
         }
     }

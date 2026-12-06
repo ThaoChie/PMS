@@ -116,6 +116,7 @@ export default function Profile() {
                 </label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Nhập họ và tên"
@@ -130,6 +131,7 @@ export default function Profile() {
                 </label>
                 <input
                   type="tel"
+                  maxLength={20}
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="0912 345 678"

@@ -187,13 +187,7 @@ public class ProjectServiceImpl implements IProjectService {
 
                 for (ProjectResponse pr : pageWrapper.getContent()) {
                     String role = roleByProjectId.get(pr.getId());
-                    Project proj = projectById.get(pr.getId());
-                    boolean isCreator = proj != null && proj.getCreatedBy() != null &&
-                            proj.getCreatedBy().getId() != null && proj.getCreatedBy().getId().equals(userId);
-
-                    if (isCreator) {
-                        pr.setMyRole("PM");
-                    } else if (role != null) {
+                    if (role != null) {
                         pr.setMyRole(role);
                     }
                 }
@@ -237,17 +231,8 @@ public class ProjectServiceImpl implements IProjectService {
         ProjectResponse res = ProjectResponse.from(project);
         AuthUserPrincipal principal = projectSecurity.getCurrentUser();
         if (principal != null) {
-            boolean isCreator = project.getCreatedBy() != null && (
-                    (project.getCreatedBy().getId() != null && project.getCreatedBy().getId().equals(principal.getId())) ||
-                    (project.getCreatedBy().getEmail() != null && principal.getEmail() != null &&
-                            project.getCreatedBy().getEmail().trim().equalsIgnoreCase(principal.getEmail().trim()))
-            );
-            if (isCreator) {
-                res.setMyRole("PM");
-            } else {
-                projectMemberRepository.findByProjectIdAndUserId(projectId, principal.getId())
-                        .ifPresent(pm -> res.setMyRole(pm.getRole().name()));
-            }
+            projectMemberRepository.findByProjectIdAndUserId(projectId, principal.getId())
+                    .ifPresent(pm -> res.setMyRole(pm.getRole().name()));
         }
         try {
             res.setMemberCount((int) projectMemberRepository.countByProjectId(projectId));
@@ -293,15 +278,7 @@ public class ProjectServiceImpl implements IProjectService {
 
         auditService.log("UPDATE_PROJECT", "PROJECT", project.getId(), project.getId(), before, after);
 
-        ProjectResponse res = ProjectResponse.from(project);
-        try {
-            res.setMemberCount((int) projectMemberRepository.countByProjectId(projectId));
-            res.setMembers(projectMemberRepository.findByProjectId(projectId).stream()
-                    .map(MemberResponse::from)
-                    .collect(Collectors.toList()));
-            res.setOpenIssuesCount((int) issueRepository.countByProjectIdAndDeletedAtIsNull(projectId));
-        } catch (Exception ignored) {}
-        return res;
+        return buildEnrichedResponse(project);
     }
 
     @Transactional
@@ -328,29 +305,7 @@ public class ProjectServiceImpl implements IProjectService {
         auditService.log("UPDATE_PROJECT_PERMISSIONS", "PROJECT", project.getId(), project.getId(),
                 "Updated project permissions", "Permissions updated");
 
-        ProjectResponse res = ProjectResponse.from(project);
-        AuthUserPrincipal principal = projectSecurity.getCurrentUser();
-        if (principal != null) {
-            boolean isCreator = project.getCreatedBy() != null && (
-                    (project.getCreatedBy().getId() != null && project.getCreatedBy().getId().equals(principal.getId())) ||
-                    (project.getCreatedBy().getEmail() != null && principal.getEmail() != null &&
-                            project.getCreatedBy().getEmail().trim().equalsIgnoreCase(principal.getEmail().trim()))
-            );
-            if (isCreator) {
-                res.setMyRole("PM");
-            } else {
-                projectMemberRepository.findByProjectIdAndUserId(projectId, principal.getId())
-                        .ifPresent(pm -> res.setMyRole(pm.getRole().name()));
-            }
-        }
-        try {
-            res.setMemberCount((int) projectMemberRepository.countByProjectId(projectId));
-            res.setMembers(projectMemberRepository.findByProjectId(projectId).stream()
-                    .map(MemberResponse::from)
-                    .collect(Collectors.toList()));
-            res.setOpenIssuesCount((int) issueRepository.countByProjectIdAndDeletedAtIsNull(projectId));
-        } catch (Exception ignored) {}
-        return res;
+        return buildEnrichedResponse(project);
     }
 
     @Transactional
@@ -377,7 +332,17 @@ public class ProjectServiceImpl implements IProjectService {
 
         auditService.log("CLOSE_PROJECT", "PROJECT", project.getId(), project.getId(), "Status: ACTIVE", "Status: CLOSED");
 
+        return buildEnrichedResponse(project);
+    }
+
+    private ProjectResponse buildEnrichedResponse(Project project) {
         ProjectResponse res = ProjectResponse.from(project);
+        Long projectId = project.getId();
+        AuthUserPrincipal principal = projectSecurity != null ? projectSecurity.getCurrentUser() : null;
+        if (principal != null) {
+            projectMemberRepository.findByProjectIdAndUserId(projectId, principal.getId())
+                    .ifPresent(pm -> res.setMyRole(pm.getRole().name()));
+        }
         try {
             res.setMemberCount((int) projectMemberRepository.countByProjectId(projectId));
             res.setMembers(projectMemberRepository.findByProjectId(projectId).stream()

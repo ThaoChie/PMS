@@ -165,4 +165,25 @@ public class MembershipServiceTest {
         var res = membershipService.getMembers(1L);
         org.junit.jupiter.api.Assertions.assertEquals(1, res.size());
     }
+
+    @Test
+    public void testChangeMemberRole_SuccessAndLastPmBlocked() {
+        ProjectMember pm = new ProjectMember();
+        pm.setId(10L);
+        pm.setProject(project);
+        pm.setUser(pmUser);
+        pm.setRole(ProjectRole.PM);
+
+        when(memberRepository.findByProjectIdAndUserId(1L, 10L)).thenReturn(Optional.of(pm));
+        when(memberRepository.countByProjectIdAndRole(1L, ProjectRole.PM)).thenReturn(1L);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.pms.backend.exception.BusinessException.class,
+                () -> membershipService.changeMemberRole(1L, 10L, ProjectRole.DEVELOPER));
+
+        when(memberRepository.countByProjectIdAndRole(1L, ProjectRole.PM)).thenReturn(2L);
+        membershipService.changeMemberRole(1L, 10L, ProjectRole.DEVELOPER);
+        org.junit.jupiter.api.Assertions.assertEquals(ProjectRole.DEVELOPER, pm.getRole());
+        verify(memberRepository).save(pm);
+    }
 }

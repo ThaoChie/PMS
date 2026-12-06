@@ -31,7 +31,7 @@ export default function Register({ onLogin, onBack }: RegisterProps) {
   function validate() {
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'Vui lòng nhập họ và tên';
-    if (!form.email.includes('@')) e.email = 'Vui lòng nhập email hợp lệ';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Vui lòng nhập email hợp lệ';
     if (form.password.length < 6) e.password = 'Mật khẩu phải có ít nhất 6 ký tự';
     if (form.password !== form.confirm) e.confirm = 'Mật khẩu xác nhận không khớp';
     return e;

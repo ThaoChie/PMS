@@ -78,9 +78,9 @@ class PasswordResetServiceImplTest {
         valid.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         valid.setUser(u);
         when(tokenRepo.findByTokenHash(anyString())).thenReturn(Optional.of(valid));
-        when(encoder.encode("newPw")).thenReturn("hashed");
+        when(encoder.encode("newPw1")).thenReturn("hashed");
 
-        service.resetPassword("ok", "newPw");
+        service.resetPassword("ok", "newPw1");
         assertEquals("hashed", u.getPassword());
         assertTrue(valid.isUsed());
         verify(userRepo).save(u);

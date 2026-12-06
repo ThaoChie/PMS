@@ -103,12 +103,15 @@ public class CommentServiceImpl implements ICommentService {
         watcherService.watchIssue(issue, currentUser);
 
         // Send MENTION notifications and emails
+        java.util.Set<Long> notifiedUserIds = new java.util.HashSet<>();
+        notifiedUserIds.add(currentUser.getId());
         if (!validMentions.isEmpty()) {
             List<User> mentionRecipients = validMentions.stream()
                     .filter(u -> !u.getId().equals(currentUser.getId()))
                     .collect(Collectors.toList());
 
             if (!mentionRecipients.isEmpty()) {
+                mentionRecipients.forEach(u -> notifiedUserIds.add(u.getId()));
                 String title = currentUser.getFullName() + " đã nhắc đến bạn trong một bình luận ở " + issue.getIssueKey();
                 String message = sanitizedContent.replaceAll("<[^>]*>", "");
                 if (message.length() > 120) message = message.substring(0, 117) + "...";
@@ -120,6 +123,26 @@ public class CommentServiceImpl implements ICommentService {
                         title,
                         message,
                         link,
+                        issue.getIssueKey(),
+                        currentUser
+                );
+            }
+        }
+
+        // Notify watchers who were not already notified via @mention (BUG-105)
+        if (watcherService != null) {
+            List<User> watcherRecipients = watcherService.getWatchers(issue.getId()).stream()
+                    .filter(u -> u != null && !notifiedUserIds.contains(u.getId()))
+                    .collect(Collectors.toList());
+            if (!watcherRecipients.isEmpty()) {
+                String message = sanitizedContent.replaceAll("<[^>]*>", "");
+                if (message.length() > 120) message = message.substring(0, 117) + "...";
+                notificationService.notify(
+                        NotificationType.STATUS_CHANGED,
+                        watcherRecipients,
+                        currentUser.getFullName() + " đã bình luận trên " + issue.getIssueKey(),
+                        message,
+                        "/projects/" + issue.getProject().getId() + "/issues/" + issue.getIssueKey(),
                         issue.getIssueKey(),
                         currentUser
                 );

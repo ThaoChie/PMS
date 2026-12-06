@@ -23,7 +23,11 @@ public class MemberResponse {
             res.setUserId(pm.getUser().getId());
             res.setEmail(pm.getUser().getEmail());
             res.setFullName(pm.getUser().getFullName());
-            res.setAvatarUrl(pm.getUser().getAvatarUrl());
+            String avatarUrl = pm.getUser().getAvatarUrl();
+            if (avatarUrl != null && avatarUrl.startsWith("/api/attachments/files/")) {
+                avatarUrl = "/api/users/avatars/" + avatarUrl.substring("/api/attachments/files/".length());
+            }
+            res.setAvatarUrl(avatarUrl);
         }
         res.setRole(pm.getRole() != null ? pm.getRole().name() : "MEMBER");
         res.setJoinedAt(pm.getCreatedAt());

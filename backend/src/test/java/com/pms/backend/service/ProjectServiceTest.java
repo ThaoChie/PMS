@@ -233,10 +233,15 @@ public class ProjectServiceTest {
         p.setCreatedBy(creator);
         p.setStatus(ProjectStatus.ACTIVE);
 
+        com.pms.backend.model.ProjectMember pmMembership = new com.pms.backend.model.ProjectMember();
+        pmMembership.setProject(p);
+        pmMembership.setUser(creator);
+        pmMembership.setRole(com.pms.backend.enu.ProjectRole.PM);
+
         ProjectResponse pr = ProjectResponse.from(p);
         com.pms.backend.wrapper.PageWrapper<ProjectResponse> page = com.pms.backend.wrapper.PageWrapper.of(List.of(pr), 0, 10, 1);
         when(projectListHibernateDao.findProjects(10L, "alp", "name,asc", 0, 10)).thenReturn(page);
-        when(projectMemberRepository.findByUserId(10L)).thenReturn(List.of());
+        when(projectMemberRepository.findByUserId(10L)).thenReturn(List.of(pmMembership));
         when(projectRepository.findAllById(List.of(50L))).thenReturn(List.of(p));
         when(projectMemberRepository.countMembersByProjectIds(List.of(50L))).thenReturn(List.<Object[]>of(new Object[]{50L, 1L}));
         when(projectMemberRepository.findMembersByProjectIds(List.of(50L))).thenReturn(List.of());
@@ -251,6 +256,7 @@ public class ProjectServiceTest {
                 10L, "pm@test.com", "pw", true, List.of());
         when(projectSecurity.getCurrentUser()).thenReturn(principal);
         when(projectRepository.findById(50L)).thenReturn(java.util.Optional.of(p));
+        when(projectMemberRepository.findByProjectIdAndUserId(50L, 10L)).thenReturn(java.util.Optional.of(pmMembership));
         when(projectMemberRepository.countByProjectId(50L)).thenReturn(1L);
         when(projectMemberRepository.findByProjectId(50L)).thenReturn(List.of());
         when(issueRepository.countByProjectIdAndDeletedAtIsNull(50L)).thenReturn(2L);
@@ -279,5 +285,26 @@ public class ProjectServiceTest {
         permReq.setAllowMemberManageCustomFields(true);
         ProjectResponse permRes = projectService.updateProjectPermissions(50L, permReq);
         assertEquals(Boolean.TRUE, permRes.getAllowMemberDeleteIssue());
+
+        // suggestProjectKey & isProjectKeyAvailable
+        assertEquals("PRJ", projectService.suggestProjectKey("   "));
+        when(projectRepository.existsByProjectKeyIgnoreCase("AB")).thenReturn(true);
+        when(projectRepository.existsByProjectKeyIgnoreCase("AB1")).thenReturn(false);
+        assertEquals("AB1", projectService.suggestProjectKey("Alpha Beta"));
+        assertFalse(projectService.isProjectKeyAvailable("  "));
+        when(projectRepository.existsByProjectKeyIgnoreCase("NEWKEY")).thenReturn(false);
+        assertTrue(projectService.isProjectKeyAvailable(" NEWKEY "));
+
+        // backward-compat createProject(Project, String)
+        Project legacyProj = new Project();
+        legacyProj.setName("Legacy Project");
+        legacyProj.setProjectKey("LEG");
+        User pmUser = new User();
+        pmUser.setId(10L);
+        pmUser.setEmail("pm@test.com");
+        when(userRepository.findByEmail("pm@test.com")).thenReturn(java.util.Optional.of(pmUser));
+        when(projectRepository.existsByProjectKeyIgnoreCase("LEG")).thenReturn(false);
+        when(projectRepository.findByProjectKeyIgnoreCase("LEG")).thenReturn(java.util.Optional.of(legacyProj));
+        assertEquals("LEG", projectService.createProject(legacyProj, "pm@test.com").getProjectKey());
     }
 }

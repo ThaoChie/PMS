@@ -400,4 +400,24 @@ public class ReportServiceTest {
         assertEquals(1, response.getIssueCountByStatus().get("In Progress"));
         assertEquals(1, response.getIssueCountByAssignee().get("Nguyen Van A"));
     }
+
+    @Test
+    public void testProgressReportValidationAndExportFallbackProject() {
+        assertThrows(BusinessException.class,
+                () -> reportService.getProgressReport(1L, LocalDate.now().minusDays(7), LocalDate.now(), "invalid"));
+
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(true);
+        when(projectRepository.findById(1L)).thenReturn(Optional.empty());
+        when(productivityReportHibernateDao.generateProductivityReport(eq(1L), any(ProductivityFilterRequest.class), eq(true)))
+                .thenReturn(new ProductivityReportResponse());
+        when(productivityReportHibernateDao.fetchIssuesForExport(eq(1L), any(ProductivityFilterRequest.class)))
+                .thenReturn(Collections.emptyList());
+        when(productivityReportHibernateDao.fetchWorklogsForExport(eq(1L), any(ProductivityFilterRequest.class)))
+                .thenReturn(Collections.emptyList());
+        when(exportService.generateProductivityCsv(any(Project.class), any(), any(), any(), any(), any()))
+                .thenReturn(new byte[]{1});
+
+        byte[] csv = reportService.exportProductivityReport(1L, new ProductivityFilterRequest(), new User(), "csv");
+        assertEquals(1, csv.length);
+    }
 }

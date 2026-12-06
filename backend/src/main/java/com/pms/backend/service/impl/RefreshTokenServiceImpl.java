@@ -83,11 +83,17 @@ public class RefreshTokenServiceImpl implements IRefreshTokenService {
             throw new UnauthorizedException("Refresh token đã hết hạn");
         }
 
+        User user = refreshToken.getUser();
+        if (user == null || user.getStatus() == com.pms.backend.enu.UserStatus.LOCKED) {
+            refreshToken.setRevoked(true);
+            refreshTokenRepository.save(refreshToken);
+            throw new UnauthorizedException("Tài khoản của bạn đã bị khóa");
+        }
+
         // Revoke the old token (token rotation)
         refreshToken.setRevoked(true);
         refreshTokenRepository.save(refreshToken);
 
-        User user = refreshToken.getUser();
         String newRawToken = createRefreshToken(user);
         String newAccessToken = tokenProvider.generateToken(user.getId(), user.getEmail());
 

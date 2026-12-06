@@ -17,6 +17,7 @@ import { formatRelativeTime } from '../../utils/date';
 import { useNotificationStore } from '../../store/notificationStore';
 import { useNow } from '../../hooks/useNow';
 import { useUIStore } from '../../store/uiStore';
+import { useProjectStore } from '../../store/projectStore';
 import {
   resolveNotificationTarget,
   executeNotificationNavigation,
@@ -48,6 +49,8 @@ export default function Topbar({
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const { markAsRead, markAllAsRead } = useNotificationStore();
+  const { currentProject } = useProjectStore();
+  const isCurrentProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
 
   useEffect(() => {
     if (!notifOpen && !userDropdownOpen) return;
@@ -233,7 +236,13 @@ export default function Topbar({
           id="topbar-create-issue-btn"
           type="button"
           aria-label="Tạo công việc"
-          className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 bg-[#E53E3E] text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-[#C53030] transition-colors shrink-0"
+          disabled={isCurrentProjectClosed}
+          title={
+            isCurrentProjectClosed
+              ? 'Dự án đã đóng — không thể tạo công việc mới'
+              : 'Tạo công việc mới'
+          }
+          className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 bg-[#E53E3E] text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-[#C53030] disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
           onClick={onCreateIssue}
         >
           <Plus className="w-4 h-4 shrink-0" />

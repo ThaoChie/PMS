@@ -18,7 +18,7 @@ const validBaseForm: CreateIssueFormFields = {
 };
 
 describe('createIssueValidation', () => {
-  it('disables submit when only summary is entered (missing assigneeId and dueDate)', () => {
+  it('allows submit when only projectId, type, and summary are entered (assigneeId and dueDate are optional)', () => {
     const form: CreateIssueFormFields = {
       projectId: '7',
       type: 'TASK',
@@ -27,18 +27,18 @@ describe('createIssueValidation', () => {
       dueDate: '',
     };
 
-    expect(isCreateIssueFormValid(form, [], {})).toBe(false);
-    expect(getMissingCreateIssueFieldError(form, [], {})).toBe('Vui lòng chọn người thực hiện.');
+    expect(isCreateIssueFormValid(form, [], {})).toBe(true);
+    expect(getMissingCreateIssueFieldError(form, [], {})).toBeNull();
   });
 
-  it('requires dueDate even when summary and assigneeId are filled', () => {
+  it('allows submit when dueDate is omitted', () => {
     const form: CreateIssueFormFields = {
       ...validBaseForm,
       dueDate: '',
     };
 
-    expect(isCreateIssueFormValid(form, [], {})).toBe(false);
-    expect(getMissingCreateIssueFieldError(form, [], {})).toBe('Vui lòng chọn hạn chót.');
+    expect(isCreateIssueFormValid(form, [], {})).toBe(true);
+    expect(getMissingCreateIssueFieldError(form, [], {})).toBeNull();
   });
 
   it('requires projectId, type, and non-blank summary', () => {

@@ -28,7 +28,7 @@ public class CreateProjectRequest {
     private List<String> initialEmails = new ArrayList<>();
 
     public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
+    public void setName(String name) { this.name = name != null ? name.trim() : null; }
     public String getProjectKey() { return projectKey != null ? projectKey.toUpperCase().trim() : null; }
     public void setProjectKey(String projectKey) { this.projectKey = projectKey != null ? projectKey.toUpperCase().trim() : null; }
     public String getDescription() { return description; }

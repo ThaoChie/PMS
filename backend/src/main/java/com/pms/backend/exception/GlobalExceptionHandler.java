@@ -107,6 +107,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error(message));
     }
 
+    @ExceptionHandler({
+            org.springframework.dao.OptimisticLockingFailureException.class,
+            jakarta.persistence.OptimisticLockException.class
+    })
+    public ResponseEntity<ApiResponse<Object>> handleOptimisticLock(Exception ex) {
+        log.warn("Concurrent modification detected at persistence layer: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.CONCURRENT_MODIFICATION.getStatus())
+                .body(ApiResponse.error(
+                        ErrorCode.CONCURRENT_MODIFICATION.name(),
+                        "Dữ liệu công việc vừa được người khác cập nhật. Vui lòng tải lại để xem phiên bản mới nhất."
+                ));
+    }
+
     private String rootCauseMessage(Throwable ex) {
         if (ex == null) {
             return "";

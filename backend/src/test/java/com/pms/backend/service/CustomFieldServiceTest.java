@@ -353,6 +353,69 @@ public class CustomFieldServiceTest {
                 "due_custom", "2026-12-31",
                 "approved", "true"
         ));
+
+        // Validation errors + clear value
+        field.setOptions("min=10,max=100");
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("score", "5")));
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("score", "150")));
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("score", "abc")));
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("due_custom", "not-a-date")));
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("approved", "maybe")));
+
+        ProjectCustomField dropField = new ProjectCustomField();
+        dropField.setId(14L);
+        dropField.setProject(project);
+        dropField.setFieldKey("env");
+        dropField.setName("Env");
+        dropField.setType("DROPDOWN");
+        dropField.setOptions("DEV,PROD");
+        when(customFieldRepository.findByProjectIdOrderByPositionAscIdAsc(1L)).thenReturn(List.of(dropField));
+        assertThrows(ValidationException.class, () ->
+                customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("env", "QA")));
+
+        when(customFieldValueRepository.findAllByIssueIdAndFieldIdOrderByIdAsc(99L, 14L))
+                .thenReturn(List.of(new com.pms.backend.model.IssueCustomFieldValue(issue, dropField, "DEV")));
+        customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("env", ""), false);
+        verify(customFieldValueRepository).deleteAll(anyList());
+
+        // Definition type/dropdown validations
+        upReq.setName("Bad");
+        upReq.setType("UNKNOWN");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setType("DROPDOWN");
+        upReq.setOptions("  ");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        upReq.setOptions("A, a");
+        assertThrows(ValidationException.class, () -> customFieldService.updateCustomField(1L, 10L, upReq, pmUser));
+
+        assertTrue(customFieldService.getCustomFields(999L).isEmpty());
+
+        com.pms.backend.dto.CreateCustomFieldRequest createReq = new com.pms.backend.dto.CreateCustomFieldRequest();
+        createReq.setName("Story Points");
+        createReq.setType("NUMBER");
+        createReq.setOptions("min=1,max=100");
+        createReq.setDefaultValue("5");
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(customFieldRepository.save(any(ProjectCustomField.class))).thenAnswer(inv -> {
+            ProjectCustomField f = inv.getArgument(0);
+            f.setId(20L);
+            return f;
+        });
+        assertNotNull(customFieldService.createCustomField(1L, createReq, pmUser));
+
+        createReq.setName("  ");
+        assertThrows(ValidationException.class, () -> customFieldService.createCustomField(1L, createReq, pmUser));
+
+        when(customFieldRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThrows(com.pms.backend.exception.ResourceNotFoundException.class,
+                () -> customFieldService.updateCustomField(1L, 999L, upReq, pmUser));
     }
 }
 

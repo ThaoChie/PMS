@@ -29,8 +29,8 @@ export default function ResetPassword({ token: propToken, onSuccess }: ResetPass
       setError('Token đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.');
       return;
     }
-    if (password.length < 8) {
-      setError('Mật khẩu tối thiểu 8 ký tự');
+    if (password.length < 6) {
+      setError('Mật khẩu tối thiểu 6 ký tự');
       return;
     }
     if (password !== confirm) {
@@ -99,7 +99,7 @@ export default function ResetPassword({ token: propToken, onSuccess }: ResetPass
                   setPassword(e.target.value);
                   setError('');
                 }}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder="Tối thiểu 6 ký tự"
                 className="w-full px-3 py-2.5 pr-10 border border-[#E5E5E7] rounded-lg text-sm text-[#1A1A1A] placeholder:text-[#9B9B9F] focus:outline-none focus:border-[#1A1A1A] transition-colors"
                 required
               />

@@ -170,4 +170,21 @@ public class WorklogServiceTest {
         zeroDur.setTimeSpent("0m");
         assertThrows(ValidationException.class, () -> worklogService.logWork("TEST-1", zeroDur, assignee));
     }
+
+    @Test
+    public void testLegacyLogWorkMethod() {
+        org.springframework.test.util.ReflectionTestUtils.setField(worklogService, "issueBoardDao", null);
+        Worklog wl = new Worklog();
+        wl.setIssue(issue);
+        wl.setTimeSpentMin(30);
+        when(issueRepository.findById(1L)).thenReturn(Optional.of(issue));
+        when(worklogRepository.save(wl)).thenReturn(wl);
+
+        Worklog saved = worklogService.logWork(wl);
+        assertSame(wl, saved);
+        verify(issueRepository).save(issue);
+
+        WorklogServiceImpl twoArg = new WorklogServiceImpl(worklogRepository, issueBoardDao);
+        assertNotNull(twoArg);
+    }
 }

@@ -425,7 +425,7 @@ public class WorkflowServiceImpl implements IWorkflowService {
         // Validate permissions for APPROVE / REJECT
         if (transition.getType() == TransitionType.APPROVE || transition.getType() == TransitionType.REJECT) {
             if (!projectSecurity.isPmOrAdmin(issue.getProject().getId())) {
-                throw new BusinessException(ErrorCode.FORBIDDEN, "Only Project Managers or Admins can approve or reject");
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Bước chuyển này cần đợi PM duyệt (chỉ Quản lý dự án hoặc Admin mới có quyền thực hiện)");
             }
         }
 
@@ -569,6 +569,20 @@ public class WorkflowServiceImpl implements IWorkflowService {
                             approverUsers,
                             "Yêu cầu phê duyệt: " + savedIssue.getIssueKey(),
                             "Công việc " + savedIssue.getIssueKey() + " (" + savedIssue.getSummary() + ") đã chuyển sang trạng thái '" + toStatus.getName() + "' và đang chờ phê duyệt",
+                            "/projects/" + savedIssue.getProject().getProjectKey() + "/issues/" + savedIssue.getIssueKey(),
+                            savedIssue.getIssueKey(),
+                            currentUser
+                    );
+                }
+            } else if (watcherService != null) {
+                List<User> watcherRecipients = new ArrayList<>(watcherService.getWatchers(savedIssue.getId()));
+                watcherRecipients.removeIf(u -> u == null || u.getId().equals(currentUser.getId()));
+                if (!watcherRecipients.isEmpty()) {
+                    notificationService.notify(
+                            NotificationType.STATUS_CHANGED,
+                            watcherRecipients,
+                            "Công việc cập nhật trạng thái: " + savedIssue.getIssueKey(),
+                            currentUser.getFullName() + " đã chuyển trạng thái " + savedIssue.getIssueKey() + " (" + savedIssue.getSummary() + ") sang '" + toStatus.getName() + "'",
                             "/projects/" + savedIssue.getProject().getProjectKey() + "/issues/" + savedIssue.getIssueKey(),
                             savedIssue.getIssueKey(),
                             currentUser

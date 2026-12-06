@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Search } from 'lucide-react';
 import type { Role, Project } from '../../../types';
 import ProjectCard from '../components/ProjectCard';
-import { useProjectStore } from '../../../store/projectStore';
+import { useProjectStore, mapProjectResponseToProject } from '../../../store/projectStore';
+import { projectService } from '../../../services/projectService';
 
 interface ProjectListProps {
   role: Role;
@@ -17,7 +18,9 @@ export default function ProjectList({
   onSettings,
   onSelectProject,
 }: ProjectListProps) {
-  const { projects, fetchProjects, setCurrentProject, isLoading } = useProjectStore();
+  const { projects, setCurrentProject } = useProjectStore();
+  const [listedProjects, setListedProjects] = useState<Project[]>(projects);
+  const [isLoading, setIsLoading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'Active' | 'Closed'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'recent'>('recent');
@@ -25,10 +28,34 @@ export default function ProjectList({
   const canCreate = true;
 
   useEffect(() => {
-    fetchProjects({ q: searchTerm, sort: sortBy });
-  }, [searchTerm, sortBy]);
+    let cancelled = false;
+    async function loadList() {
+      setIsLoading(true);
+      try {
+        const res = await projectService.getProjects({
+          q: searchTerm,
+          sort: sortBy === 'name' ? 'name,asc' : 'recent',
+        });
+        const rawList =
+          res?.data?.content ||
+          (res?.data as any)?.items ||
+          (Array.isArray(res?.data) ? res.data : []);
+        if (!cancelled) {
+          setListedProjects(rawList.map(mapProjectResponseToProject));
+        }
+      } catch {
+        // Giữ nguyên danh sách hiện tại nếu tải thất bại
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+    loadList();
+    return () => {
+      cancelled = true;
+    };
+  }, [searchTerm, sortBy, projects]);
 
-  const filtered = filter === 'all' ? projects : projects.filter((p) => p.status === filter);
+  const filtered = filter === 'all' ? listedProjects : listedProjects.filter((p) => p.status === filter);
 
   function handleCardClick(p: Project) {
     setCurrentProject(p);

@@ -139,7 +139,7 @@ public class ProjectSecurityEdgeCaseTest {
     }
 
     @Test
-    public void testIsPmOrAdmin_WhenProjectCreator_ReturnsTrueEvenIfRoleIsMember() {
+    public void testIsPmOrAdmin_WhenProjectCreatorDemotedOrRemoved_FollowsMemberRole() {
         mockAuthUser(5L, "creator@epms.com");
 
         com.pms.backend.model.User creatorUser = new com.pms.backend.model.User();
@@ -147,10 +147,20 @@ public class ProjectSecurityEdgeCaseTest {
         creatorUser.setEmail("creator@epms.com");
         activeProject.setCreatedBy(creatorUser);
 
-        when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
+        // Creator demoted to MEMBER -> should NOT have PM privileges
+        ProjectMember demoted = new ProjectMember();
+        demoted.setRole(ProjectRole.MEMBER);
+        when(memberRepository.findByProjectIdAndUserId(1L, 5L)).thenReturn(Optional.of(demoted));
 
-        assertTrue(projectSecurity.isPmOrAdmin(1L));
-        assertTrue(projectSecurity.canInviteMember(1L));
+        assertFalse(projectSecurity.isPmOrAdmin(1L));
+        assertFalse(projectSecurity.canInviteMember(1L));
+
+        // Creator removed from project -> should NOT even be a member
+        when(memberRepository.existsByProjectIdAndUserId(1L, 5L)).thenReturn(false);
+        when(memberRepository.findByProjectIdAndUserId(1L, 5L)).thenReturn(Optional.empty());
+
+        assertFalse(projectSecurity.isMember(1L));
+        assertFalse(projectSecurity.isPmOrAdmin(1L));
     }
 
     @Test
@@ -175,7 +185,6 @@ public class ProjectSecurityEdgeCaseTest {
             ProjectMember member = new ProjectMember();
             member.setRole(role);
 
-            when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
             when(memberRepository.findByProjectIdAndUserId(1L, 30L)).thenReturn(Optional.of(member));
 
             assertFalse(projectSecurity.canInviteMember(1L), "Role " + role + " should not be allowed to invite members");
@@ -189,7 +198,6 @@ public class ProjectSecurityEdgeCaseTest {
         ProjectMember member = new ProjectMember();
         member.setRole(ProjectRole.PM);
 
-        when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
         when(memberRepository.findByProjectIdAndUserId(1L, 31L)).thenReturn(Optional.of(member));
 
         assertTrue(projectSecurity.canInviteMember(1L));
@@ -199,7 +207,6 @@ public class ProjectSecurityEdgeCaseTest {
     public void testCanInviteMember_WhenNonMember_ReturnsFalse() {
         mockAuthUser(40L, "stranger@epms.com");
 
-        when(projectRepository.findById(1L)).thenReturn(Optional.of(activeProject));
         when(memberRepository.findByProjectIdAndUserId(1L, 40L)).thenReturn(Optional.empty());
 
         assertFalse(projectSecurity.canInviteMember(1L));

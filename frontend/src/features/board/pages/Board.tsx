@@ -285,6 +285,24 @@ export default function Board({ role, onSelectIssue, onNavigate }: BoardProps) {
           return;
         }
 
+        const wfLatest = currentProject?.id
+          ? await workflowService.getWorkflow(currentProject.id).catch(() => null)
+          : null;
+        const allWfTransitions: any[] = wfLatest?.data?.transitions || [];
+        const requiresPmApproval = allWfTransitions.some((t: any) => {
+          const fromName = String(t.from || t.fromStatusName || t.fromStatus || '').trim().toLowerCase();
+          const toName = String(t.to || t.toStatusName || t.toStatus || '').trim().toLowerCase();
+          const isApproval = Boolean(t.isApprovalStep) || t.type === 'APPROVE' || t.type === 'REJECT';
+          return (
+            isApproval &&
+            fromName === prevStatus.trim().toLowerCase() &&
+            toName === targetStatusName.trim().toLowerCase()
+          );
+        });
+        if (requiresPmApproval) {
+          throw new Error(`Bước chuyển từ "${prevStatus}" sang "${targetStatusName}" cần đợi PM duyệt.`);
+        }
+
         throw new Error(`Không có luồng chuyển hợp lệ từ "${prevStatus}" sang "${targetStatusName}"`);
       }
 

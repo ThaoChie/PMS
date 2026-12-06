@@ -21,6 +21,9 @@ public class WatcherServiceImpl implements IWatcherService {
     private final IssueWatcherRepository watcherRepository;
     private final IssueRepository issueRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.pms.backend.security.ProjectSecurity projectSecurity;
+
     public WatcherServiceImpl(IssueWatcherRepository watcherRepository, IssueRepository issueRepository) {
         this.watcherRepository = watcherRepository;
         this.issueRepository = issueRepository;
@@ -39,6 +42,9 @@ public class WatcherServiceImpl implements IWatcherService {
     public void watchIssue(String issueKey, User user) {
         Issue issue = issueRepository.findByIssueKeyAndDeletedAtIsNull(issueKey)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found: " + issueKey));
+        if (projectSecurity != null) {
+            projectSecurity.assertProjectWritable(issue.getProject());
+        }
         watchIssue(issue, user);
     }
 
@@ -46,6 +52,9 @@ public class WatcherServiceImpl implements IWatcherService {
     public void unwatchIssue(String issueKey, User user) {
         Issue issue = issueRepository.findByIssueKeyAndDeletedAtIsNull(issueKey)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found: " + issueKey));
+        if (projectSecurity != null) {
+            projectSecurity.assertProjectWritable(issue.getProject());
+        }
         watcherRepository.deleteByIssueIdAndUserId(issue.getId(), user.getId());
     }
 

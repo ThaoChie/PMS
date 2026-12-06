@@ -105,5 +105,40 @@ class FileStorageServiceImplTest {
 
         service.deleteFile("remote.pdf");
         verify(minioClient).removeObject(any(RemoveObjectArgs.class));
+
+        // Edge cases & fallback when MinIO putObject throws
+        assertEquals("", service.getFileUrl("  "));
+        assertNull(service.loadFileData("  "));
+        service.deleteFile("  ");
+
+        doThrow(new RuntimeException("minio down")).when(minioClient).putObject(any(PutObjectArgs.class));
+        ReflectionTestUtils.setField(service, "minioAvailable", true);
+        String fallbackName = service.uploadFile(file);
+        assertNotNull(fallbackName);
+        verify(blobRepository, atLeastOnce()).save(any(AttachmentBlob.class));
+
+        // Blank minioUrl -> loadFileData falls back to blobRepository
+        ReflectionTestUtils.setField(service, "minioUrl", "   ");
+        ReflectionTestUtils.setField(service, "minioAvailable", null);
+        String uniqueDbFile = "fromdb-" + java.util.UUID.randomUUID() + ".png";
+        AttachmentBlob dbBlob = new AttachmentBlob(uniqueDbFile, "image/png", 2L, new byte[]{9, 10});
+        when(blobRepository.findByFileName(uniqueDbFile)).thenReturn(Optional.of(dbBlob));
+        assertArrayEquals(new byte[]{9, 10}, service.loadFileData(uniqueDbFile));
+
+        // MinIO getObject throws -> returns null
+        ReflectionTestUtils.setField(service, "minioUrl", "https://minio.example.com");
+        ReflectionTestUtils.setField(service, "minioAvailable", true);
+        String missFile = "miss-" + java.util.UUID.randomUUID() + ".bin";
+        when(blobRepository.findByFileName(missFile)).thenReturn(Optional.empty());
+        when(minioClient.getObject(any(GetObjectArgs.class))).thenThrow(new RuntimeException("not found"));
+        assertNull(service.loadFileData(missFile));
+
+        // MinIO getPresignedObjectUrl & removeObject throw -> fallback / no crash
+        when(minioClient.getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class)))
+                .thenThrow(new RuntimeException("presign err"));
+        assertEquals("/api/attachments/files/fallback.png", service.getFileUrl("fallback.png"));
+
+        doThrow(new RuntimeException("remove err")).when(minioClient).removeObject(any(RemoveObjectArgs.class));
+        service.deleteFile("fallback.png");
     }
 }

@@ -72,8 +72,8 @@ public class ProjectSecurity {
             return false;
         }
 
-        // Quản trị viên hệ thống hoặc Người tạo dự án luôn được xem là thành viên
-        if (isSystemAdmin(user) || isProjectCreator(projectId, user)) {
+        // Quản trị viên hệ thống luôn được xem là thành viên
+        if (isSystemAdmin(user)) {
             return true;
         }
 
@@ -88,7 +88,7 @@ public class ProjectSecurity {
         }
 
         boolean checkPm = Arrays.stream(roles).anyMatch(r -> r.equalsIgnoreCase("PM"));
-        if (checkPm && (isSystemAdmin(user) || isProjectCreator(projectId, user))) {
+        if (checkPm && isSystemAdmin(user)) {
             return true;
         }
 
@@ -101,14 +101,14 @@ public class ProjectSecurity {
         return Arrays.stream(roles).anyMatch(r -> r.equalsIgnoreCase(userRole.name()));
     }
 
-    // Kiểm tra xem người dùng có vai trò PM hoặc Admin hoặc Creator
+    // Kiểm tra xem người dùng có vai trò PM hoặc Admin
     public boolean isPmOrAdmin(Long projectId) {
         AuthUserPrincipal user = getCurrentUser();
         if (user == null) {
             return false;
         }
 
-        if (isSystemAdmin(user) || isProjectCreator(projectId, user)) {
+        if (isSystemAdmin(user)) {
             return true;
         }
 

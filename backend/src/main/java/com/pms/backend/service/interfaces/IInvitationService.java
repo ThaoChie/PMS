@@ -27,4 +27,5 @@ public interface IInvitationService {
      * Thu hồi lời mời đang ở trạng thái chờ phản hồi (PENDING -> CANCELLED).
      */
     void cancelInvitation(Long projectId, Long invitationId, User actor);
+    void processPendingInvitationsForNewUser(User user);
 }

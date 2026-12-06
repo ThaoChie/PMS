@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PROJECT_CHANGED_EVENT, type IssueEventDetail } from '../../../utils/issueEvents';
-import { Plus, AlertTriangle, AlertCircle, ShieldAlert, Check, Loader2, Save } from 'lucide-react';
+import { Plus, AlertTriangle, AlertCircle, ShieldAlert, Check, Loader2, Save, Lock } from 'lucide-react';
 import type { Role, User, ProjectPermissions } from '../../../types';
 import MemberTable from '../components/MemberTable';
 import InviteMemberPanel from '../components/InviteMemberPanel';
@@ -67,7 +67,11 @@ export default function Members({ role }: MembersProps) {
     }
   }, [currentProject?.id]);
 
-  const canManage = role === 'pm' || role === 'admin';
+  const isProjectClosed = Boolean(
+    currentProject?.status === 'Closed' || (currentProject as any)?.status === 'CLOSED',
+  );
+  const isPmOrAdmin = role === 'pm' || role === 'admin';
+  const canManage = isPmOrAdmin && !isProjectClosed;
 
   const hasChanges = Boolean(
     currentProject && (
@@ -131,6 +135,7 @@ export default function Members({ role }: MembersProps) {
           name,
           email: m.email,
           initials: name.slice(0, 2).toUpperCase(),
+          avatarUrl: m.avatarUrl || undefined,
           role: (m.role?.toLowerCase() || 'member') as Role,
           status: 'Active' as const,
         };
@@ -220,7 +225,11 @@ export default function Members({ role }: MembersProps) {
       await loadData();
     } catch (err: any) {
       const code = err?.response?.data?.code;
-      if (code === 'LAST_PM_REMOVAL' || err?.response?.status === 409) {
+      if (code === 'PROJECT_CLOSED') {
+        setError('Dự án đã đóng, không thể sửa đổi thành viên.');
+        setRemoveTarget(null);
+        setConfirmText('');
+      } else if (code === 'LAST_PM_REMOVAL') {
         setError('Không thể xoá Project Manager duy nhất trong dự án.');
         setRemoveTarget(null);
         setConfirmText('');
@@ -238,7 +247,9 @@ export default function Members({ role }: MembersProps) {
       await loadData();
     } catch (err: any) {
       const code = err?.response?.data?.code;
-      if (code === 'LAST_PM_REMOVAL' || err?.response?.status === 409) {
+      if (code === 'PROJECT_CLOSED') {
+        setError('Dự án đã đóng, không thể sửa đổi thành viên.');
+      } else if (code === 'LAST_PM_REMOVAL') {
         setError('Không thể hạ vai trò của Project Manager duy nhất trong dự án.');
       } else {
         setError(err?.response?.data?.message || err?.message || 'Không thể thay đổi vai trò.');
@@ -259,7 +270,15 @@ export default function Members({ role }: MembersProps) {
       <div className="max-w-4xl mx-auto px-4 py-6 sm:px-6 sm:py-8 md:px-8 md:py-10">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[#1A1A1A]">Thành viên & Vai trò</h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-[#1A1A1A]">Thành viên & Vai trò</h1>
+              {isProjectClosed && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                  <Lock className="w-3 h-3 text-amber-700" />
+                  Dự án đã đóng (Chỉ xem)
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm text-[#6B6B70] mt-0.5 leading-relaxed">
               {members.filter((m) => m.status === 'Active').length} thành viên đang hoạt động ·{' '}
               {members.filter((m) => m.status === 'Pending').length} lời mời đang chờ
@@ -275,6 +294,15 @@ export default function Members({ role }: MembersProps) {
             </button>
           )}
         </div>
+
+        {isProjectClosed && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>
+              Dự án này đã đóng (CLOSED). Danh sách thành viên và phân quyền đang ở chế độ chỉ xem, không thể mời, chỉnh sửa hoặc xóa.
+            </span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs font-medium flex items-center gap-2">
@@ -456,7 +484,7 @@ export default function Members({ role }: MembersProps) {
             </div>
           </div>
 
-          {!canManage && (
+          {!isProjectClosed && !isPmOrAdmin && (
             <p className="text-[11px] text-[#9B9B9F] mt-2.5 italic">
               * Bạn đang truy cập với vai trò thành viên thông thường. Chỉ Quản lý dự án (PM) mới có quyền thay đổi các cài đặt này.
             </p>

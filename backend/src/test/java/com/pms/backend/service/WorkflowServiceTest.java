@@ -1171,4 +1171,184 @@ public class WorkflowServiceTest {
         assertEquals(inProgress, rejected.getStatus());
         verify(notificationService).notify(eq(com.pms.backend.enu.NotificationType.APPROVAL_RESULT), anyList(), anyString(), anyString(), anyString(), eq("TEST-50"), eq(pmUser));
     }
+
+    @Test
+    void testApproveIssueAndExecuteTransitionAndUpdateWorkflowValidations() {
+        WorkflowStatus pending = new WorkflowStatus();
+        pending.setId(30L);
+        pending.setName("Pending");
+        pending.setCategory(StatusCategory.IN_PROGRESS);
+
+        WorkflowStatus done = new WorkflowStatus();
+        done.setId(31L);
+        done.setName("Done");
+        done.setCategory(StatusCategory.DONE);
+
+        WorkflowTransition approveT = new WorkflowTransition();
+        approveT.setId(300L);
+        approveT.setFromStatus(pending);
+        approveT.setToStatus(done);
+        approveT.setType(TransitionType.APPROVE);
+        approveT.setRequiredFields("resolution");
+
+        User assignee = new User();
+        assignee.setId(99L);
+        assignee.setEmail("dev@test.com");
+
+        Issue issue = new Issue();
+        issue.setId(60L);
+        issue.setIssueKey("TEST-60");
+        issue.setSummary("Feature X");
+        issue.setProject(project);
+        issue.setStatus(pending);
+        issue.setAssignee(assignee);
+        issue.setReporter(pmUser);
+
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-60")).thenReturn(Optional.of(issue));
+        when(transitionRepository.findByFromStatusId(30L)).thenReturn(List.of(approveT));
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.approveIssue("TEST-60", "ok", pmUser));
+
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(true);
+        when(issueRepository.save(any(Issue.class))).thenAnswer(inv -> inv.getArgument(0));
+        Issue approved = workflowService.approveIssue("TEST-60", "Looks great", true, pmUser);
+        assertEquals(done, approved.getStatus());
+
+        // executeTransition: missing required field, then valid with resolution
+        issue.setStatus(pending);
+        when(transitionRepository.findById(300L)).thenReturn(Optional.of(approveT));
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.executeTransition("TEST-60", 300L, Map.of(), "note", pmUser));
+
+        workflowService.executeTransition("TEST-60", 300L, Map.of("resolution", "Fixed"), "All good", pmUser);
+        assertEquals("Fixed", issue.getResolution());
+
+        // updateWorkflow validations
+        when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        SaveWorkflowRequest req = new SaveWorkflowRequest();
+        req.setStatuses(List.of());
+        assertThrows(ValidationException.class, () -> workflowService.updateWorkflow(1L, req));
+
+        WorkflowStatusDto s1 = new WorkflowStatusDto();
+        s1.setName("Todo");
+        s1.setCategory(StatusCategory.TODO);
+        s1.setIsInitial(false);
+        req.setStatuses(List.of(s1));
+        assertThrows(com.pms.backend.exception.BusinessException.class, () -> workflowService.updateWorkflow(1L, req));
+
+        s1.setIsInitial(true);
+        assertThrows(com.pms.backend.exception.BusinessException.class, () -> workflowService.updateWorkflow(1L, req));
+
+        WorkflowStatusDto s2 = new WorkflowStatusDto();
+        s2.setName("Todo");
+        s2.setCategory(StatusCategory.DONE);
+        req.setStatuses(List.of(s1, s2));
+        assertThrows(com.pms.backend.exception.BusinessException.class, () -> workflowService.updateWorkflow(1L, req));
+
+        // Successful updateWorkflow with kept, deleted, new statuses & transitions
+        WorkflowStatus oldInit = new WorkflowStatus();
+        oldInit.setId(1L);
+        oldInit.setName("Todo");
+        oldInit.setCategory(StatusCategory.TODO);
+        oldInit.setInitial(true);
+        oldInit.setProject(project);
+
+        WorkflowStatus oldUnused = new WorkflowStatus();
+        oldUnused.setId(2L);
+        oldUnused.setName("Unused");
+        oldUnused.setCategory(StatusCategory.IN_PROGRESS);
+        oldUnused.setProject(project);
+
+        when(statusRepository.findByProjectIdOrderByPositionAsc(1L)).thenReturn(List.of(oldInit, oldUnused));
+        when(issueRepository.countByStatusIdAndDeletedAtIsNull(2L)).thenReturn(0L);
+        when(statusRepository.findById(1L)).thenReturn(Optional.of(oldInit));
+        when(statusRepository.save(any(WorkflowStatus.class))).thenAnswer(inv -> {
+            WorkflowStatus st = inv.getArgument(0);
+            if (st.getId() == null) st.setId(3L);
+            return st;
+        });
+        when(transitionRepository.save(any(WorkflowTransition.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WorkflowStatusDto keepDto = new WorkflowStatusDto();
+        keepDto.setId(1L);
+        keepDto.setName("Todo");
+        keepDto.setCategory(StatusCategory.TODO);
+        keepDto.setIsInitial(true);
+
+        WorkflowStatusDto doneDto = new WorkflowStatusDto();
+        doneDto.setName("Done");
+        doneDto.setCategory(StatusCategory.DONE);
+
+        WorkflowTransitionDto tDto = new WorkflowTransitionDto();
+        tDto.setFrom("Todo");
+        tDto.setTo("Done");
+        tDto.setName("Complete");
+        tDto.setIsApprovalStep(true);
+
+        SaveWorkflowRequest validReq = new SaveWorkflowRequest();
+        validReq.setStatuses(List.of(keepDto, doneDto));
+        validReq.setTransitions(List.of(tDto));
+
+        var wfRes = workflowService.updateWorkflow(1L, validReq);
+        assertEquals(2, wfRes.getStatuses().size());
+        verify(statusRepository).deleteAll(List.of(oldUnused));
+
+        // updateWorkflow fails when deleted status has active issues
+        when(issueRepository.countByStatusIdAndDeletedAtIsNull(2L)).thenReturn(3L);
+        assertThrows(com.pms.backend.exception.BusinessException.class, () -> workflowService.updateWorkflow(1L, validReq));
+
+        // getWorkflow auto-seeds when empty
+        com.pms.backend.service.interfaces.IDefaultWorkflowSeeder seeder =
+                mock(com.pms.backend.service.interfaces.IDefaultWorkflowSeeder.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(workflowService, "defaultWorkflowSeeder", seeder);
+        when(statusRepository.findByProjectIdOrderByPositionAsc(1L))
+                .thenReturn(List.of())
+                .thenReturn(List.of(oldInit));
+        when(transitionRepository.findByProjectId(1L)).thenReturn(List.of());
+        assertEquals(1, workflowService.getWorkflow(1L).getStatuses().size());
+        verify(seeder).seedDefaultWorkflow(project);
+
+        // executeTransition with REJECT transition
+        WorkflowTransition rejectTrans = new WorkflowTransition();
+        rejectTrans.setId(301L);
+        rejectTrans.setFromStatus(pending);
+        rejectTrans.setToStatus(oldInit);
+        rejectTrans.setType(TransitionType.REJECT);
+        issue.setStatus(pending);
+        when(transitionRepository.findById(301L)).thenReturn(Optional.of(rejectTrans));
+        workflowService.executeTransition("TEST-60", 301L, Map.of(), "Needs rework", pmUser);
+        assertEquals(oldInit, issue.getStatus());
+
+        // executeTransition error cases: null status & non-PM on APPROVE
+        issue.setStatus(null);
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.executeTransition("TEST-60", 300L, Map.of(), null, pmUser));
+
+        issue.setStatus(pending);
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(false);
+        assertThrows(com.pms.backend.exception.BusinessException.class,
+                () -> workflowService.executeTransition("TEST-60", 300L, Map.of(), null, memberUser));
+
+        // updateWorkflow with entityManager cleaning up extra duplicate status
+        jakarta.persistence.EntityManager em = mock(jakarta.persistence.EntityManager.class);
+        jakarta.persistence.Query mockQuery = mock(jakarta.persistence.Query.class);
+        jakarta.persistence.TypedQuery<Long> mockTypedQuery = mock(jakarta.persistence.TypedQuery.class);
+        when(em.createQuery(anyString())).thenReturn(mockQuery);
+        lenient().when(em.createQuery(anyString(), eq(Long.class))).thenReturn(mockTypedQuery);
+        lenient().when(mockQuery.setParameter(anyString(), any())).thenReturn(mockQuery);
+        lenient().when(mockTypedQuery.setParameter(anyString(), any())).thenReturn(mockTypedQuery);
+        lenient().when(mockTypedQuery.getSingleResult()).thenReturn(0L);
+        org.springframework.test.util.ReflectionTestUtils.setField(workflowService, "entityManager", em);
+
+        WorkflowStatus dupTodo = new WorkflowStatus();
+        dupTodo.setId(99L);
+        dupTodo.setName("Todo");
+        dupTodo.setCategory(StatusCategory.TODO);
+        dupTodo.setProject(project);
+        when(statusRepository.findByProjectIdOrderByPositionAsc(1L)).thenReturn(List.of(oldInit, dupTodo));
+
+        workflowService.updateWorkflow(1L, validReq);
+        verify(em, atLeastOnce()).createQuery(contains("UPDATE Issue"));
+    }
 }

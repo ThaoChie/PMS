@@ -332,15 +332,15 @@ async function run() {
         summary: `Issue Detail Test ${suffix}`,
         type: 'TASK',
         priority: 'MEDIUM',
+        assigneeId: pmAuth.user.id,
       });
       const issKey = issRes.data?.data?.issueKey;
       if (!issKey) throw new Error(`Create issue failed: ${JSON.stringify(issRes.data)}`);
 
-      // BUG-01: Upload attachment
-      const tmpFile = '/tmp/e2e_test_upload.txt';
-      fs.writeFileSync(tmpFile, 'E2E attachment test content');
+      // BUG-01: Upload attachment (PNG per BUG-98 rule)
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52]);
       const formData = new FormData();
-      formData.append('file', new Blob([fs.readFileSync(tmpFile)], { type: 'text/plain' }), 'e2e_test_upload.txt');
+      formData.append('file', new Blob([pngBytes], { type: 'image/png' }), 'e2e_test_upload.png');
       const attRes = await fetch(`${BACKEND_URL}/api/issues/${issKey}/attachments`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${pmAuth.accessToken}` },

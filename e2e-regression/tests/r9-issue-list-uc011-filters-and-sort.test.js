@@ -46,7 +46,7 @@ export async function runR9(browser) {
       type: 'BUG',
       priority: 'HIGHEST',
       assigneeId: devAuth.user.id,
-      dueDate: '2026-12-05',
+      dueDate: '2026-12-26',
       labels: ['backend'],
     });
     await createIssueApi(pmAuth.accessToken, proj1.id, {

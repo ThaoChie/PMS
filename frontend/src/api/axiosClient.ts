@@ -137,6 +137,7 @@ axiosClient.interceptors.response.use(
     if (
       !originalRequest ||
       requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/google') ||
       requestUrl.includes('/auth/refresh') ||
       requestUrl.includes('/auth/logout') ||
       requestUrl.includes('/auth/register') ||

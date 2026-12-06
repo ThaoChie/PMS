@@ -33,6 +33,7 @@ import { useProjectStore } from './store/projectStore';
 import { notifyIssueChanged, notifyProjectChanged } from './utils/issueEvents';
 import { subscribeToProjectEvents } from './services/projectEventStream';
 import { buildIssueDetailPath } from './constants/routes';
+import { projectService } from './services/projectService';
 
 type AuthView = 'login' | 'register' | 'forgot-password' | 'reset-password';
 
@@ -113,6 +114,8 @@ export default function App() {
     }
     return null;
   });
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [projectAccessError, setProjectAccessError] = useState<{ code: 403 | 404; idOrKey: string } | null>(null);
 
   // Sync route from window.location
   const syncRouteFromLocation = useCallback((projectList = projects) => {
@@ -215,12 +218,29 @@ export default function App() {
       const projIdOrKey = decodeURIComponent(projectSubMatch[1]);
       const sub = projectSubMatch[2];
 
-      if (projectList && projectList.length > 0) {
-        const found = projectList.find(
-          (p) => String(p.id) === projIdOrKey || p.key.toLowerCase() === projIdOrKey.toLowerCase()
-        );
-        if (found && (!currentProject || String(currentProject.id) !== String(found.id))) {
+      const listToSearch = projectList || projects;
+      const found = listToSearch.find(
+        (p) => String(p.id) === projIdOrKey || p.key.toLowerCase() === projIdOrKey.toLowerCase()
+      );
+      if (found) {
+        setProjectAccessError(null);
+        if (!currentProject || String(currentProject.id) !== String(found.id)) {
           setCurrentProject(found);
+        }
+      } else if (projectsLoaded) {
+        if (/^\d+$/.test(projIdOrKey)) {
+          projectService
+            .getProject(projIdOrKey)
+            .then(() => setProjectAccessError(null))
+            .catch((err: any) => {
+              const status = err?.response?.status || err?.status;
+              setProjectAccessError({
+                code: status === 403 ? 403 : 404,
+                idOrKey: projIdOrKey,
+              });
+            });
+        } else {
+          setProjectAccessError({ code: 404, idOrKey: projIdOrKey });
         }
       }
 
@@ -265,17 +285,20 @@ export default function App() {
   // Sync projects when authenticated
   useEffect(() => {
     if (isAuthenticated) {
-      fetchProjects();
+      fetchProjects().finally(() => setProjectsLoaded(true));
+    } else {
+      setProjectsLoaded(false);
+      setProjectAccessError(null);
     }
   }, [isAuthenticated, fetchProjects]);
 
   // Sync route after projects list is loaded (e.g. resolve project id in /projects/:id/...)
   useEffect(() => {
-    if (projects.length > 0) {
+    if (projectsLoaded) {
       syncRouteFromLocation(projects);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects]);
+  }, [projects, projectsLoaded]);
 
   // Sync active role with current project role
   useEffect(() => {
@@ -395,6 +418,7 @@ export default function App() {
   }
 
   function handleNavigate(screen: Screen) {
+    setProjectAccessError(null);
     setCurrentScreen(screen);
     setSelectedIssueId(null);
 
@@ -483,6 +507,7 @@ export default function App() {
   }
 
   function handleSelectProject(proj: Project) {
+    setProjectAccessError(null);
     setCurrentProject(proj);
     setSelectedIssueId(null);
     setActiveIssueKey(null);
@@ -587,6 +612,42 @@ export default function App() {
   }
 
   function renderScreen() {
+    if (projectAccessError) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-white">
+          <div className="w-12 h-12 rounded-full bg-red-50 text-[#E53E3E] flex items-center justify-center text-lg font-bold mb-3">
+            {projectAccessError.code}
+          </div>
+          <h2 className="text-base font-semibold text-[#1A1A1A] mb-1">
+            {projectAccessError.code === 403
+              ? 'Không có quyền truy cập dự án (403)'
+              : 'Không tìm thấy dự án (404)'}
+          </h2>
+          <p className="text-xs text-[#6B6B70] mb-5 max-w-md">
+            {projectAccessError.code === 403
+              ? `Bạn không phải thành viên của dự án "${projectAccessError.idOrKey}" nên không có quyền xem dữ liệu.`
+              : `Dự án "${projectAccessError.idOrKey}" không tồn tại hoặc bạn không có quyền truy cập.`}
+          </p>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleNavigate('projects')}
+              className="px-4 py-2 bg-[#1A1A1A] text-white rounded-lg text-xs font-medium hover:bg-[#333333] transition-colors"
+            >
+              Danh sách dự án
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('dashboard')}
+              className="px-4 py-2 border border-[#E5E5E7] text-[#1A1A1A] rounded-lg text-xs font-medium hover:bg-[#F7F7F8] transition-colors"
+            >
+              Về Tổng quan
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     switch (currentScreen) {
       case 'dashboard':
         return (

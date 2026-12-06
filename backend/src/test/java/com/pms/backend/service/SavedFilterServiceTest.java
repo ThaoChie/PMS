@@ -232,5 +232,15 @@ public class SavedFilterServiceTest {
         assertThrows(com.pms.backend.exception.ForbiddenException.class, () -> savedFilterService.deleteFilter(100L, authorizedUser));
         savedFilterService.deleteFilter(100L, owner);
         verify(filterRepository).delete(savedFilter);
+
+        // getAccessibleFilters, updateSubscription, cancelSubscription
+        when(filterRepository.findAccessibleFilters(owner.getId())).thenReturn(List.of(savedFilter));
+        when(subscriptionRepository.findByFilterIdAndUserId(100L, owner.getId())).thenReturn(Optional.empty());
+        assertEquals(1, savedFilterService.getAccessibleFilters(owner).size());
+
+        savedFilterService.updateSubscription(100L, "WEEKLY", 9, owner);
+        verify(subscriptionRepository, atLeastOnce()).save(any());
+        savedFilterService.cancelSubscription(100L, owner);
+        verify(subscriptionRepository, atLeastOnce()).deleteByFilterIdAndUserId(100L, owner.getId());
     }
 }

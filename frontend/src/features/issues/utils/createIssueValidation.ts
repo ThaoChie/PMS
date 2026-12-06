@@ -34,12 +34,6 @@ export function getMissingCreateIssueFieldError(
   if (!form.summary || !form.summary.trim()) {
     return 'Vui lòng nhập tên công việc.';
   }
-  if (!String(form.assigneeId ?? '').trim()) {
-    return 'Vui lòng chọn người thực hiện.';
-  }
-  if (!form.dueDate || !form.dueDate.trim()) {
-    return 'Vui lòng chọn hạn chót.';
-  }
 
   for (const cf of customFields) {
     const rawVal = customFieldValues[cf.fieldKey];

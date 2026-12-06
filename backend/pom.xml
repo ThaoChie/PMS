@@ -230,6 +230,22 @@
 									<includes>
 										<include>com.pms.backend.service.impl.*</include>
 										<include>com.pms.backend.service.interfaces.*</include>
+									</includes>
+									<excludes>
+										<exclude>*$*</exclude>
+										<exclude>*.1</exclude>
+									</excludes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.90</minimum>
+										</limit>
+									</limits>
+								</rule>
+								<rule>
+									<element>CLASS</element>
+									<includes>
 										<include>com.pms.backend.hibernateDao.*</include>
 										<include>com.pms.backend.controller.*</include>
 									</includes>

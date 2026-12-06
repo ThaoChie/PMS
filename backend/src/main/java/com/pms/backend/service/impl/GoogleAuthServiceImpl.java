@@ -34,6 +34,9 @@ public class GoogleAuthServiceImpl implements IGoogleAuthService {
     private final IRefreshTokenService refreshTokenService;
     private final AppProperties appProperties;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private IInvitationService invitationService;
+
     public GoogleAuthServiceImpl(UserRepository userRepository,
                              JwtTokenProvider tokenProvider,
                              IRefreshTokenService refreshTokenService,
@@ -84,6 +87,11 @@ public class GoogleAuthServiceImpl implements IGoogleAuthService {
                 user.setGoogleSub(sub);
                 user.setStatus(UserStatus.ACTIVE);
                 user = userRepository.save(user);
+                if (invitationService != null) {
+                    try {
+                        invitationService.processPendingInvitationsForNewUser(user);
+                    } catch (Exception ignored) {}
+                }
             }
 
             if (user.getStatus() == UserStatus.LOCKED) {

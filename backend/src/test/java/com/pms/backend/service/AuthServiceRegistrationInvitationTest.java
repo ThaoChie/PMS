@@ -129,25 +129,58 @@ public class AuthServiceRegistrationInvitationTest {
         assertNotNull(res);
         assertEquals(email, res.getEmail());
 
-        // Lời mời hợp lệ giữ nguyên PENDING để người dùng tự bấm Chấp nhận / Từ chối
-        assertEquals(InvitationStatus.PENDING, validInv.getStatus());
+        // Lời mời hợp lệ tự động ACCEPTED và thông báo INVITE_RESPONDED cho người mời (BUG-144)
+        assertEquals(InvitationStatus.ACCEPTED, validInv.getStatus());
         // Lời mời dự án đóng -> CANCELLED, lời mời quá hạn -> EXPIRED
         assertEquals(InvitationStatus.CANCELLED, closedInv.getStatus());
         assertEquals(InvitationStatus.EXPIRED, expiredInv.getStatus());
 
         verify(invitationRepository, times(1)).save(closedInv);
         verify(invitationRepository, times(1)).save(expiredInv);
-        verify(invitationRepository, never()).save(validInv);
+        verify(invitationRepository, times(1)).save(validInv);
 
-        // Chỉ gửi thông báo INVITE_RECEIVED cho lời mời hợp lệ
+        // Gửi thông báo INVITE_RESPONDED cho người mời của lời mời hợp lệ
         verify(notificationService, times(1)).notify(
-                eq(NotificationType.INVITE_RECEIVED),
+                eq(NotificationType.INVITE_RESPONDED),
                 anyList(),
                 contains("Active Project"),
-                contains("MEMBER"),
-                eq("/notifications?tab=invite"),
+                contains("Thành viên"),
+                eq("/projects/10/members"),
                 eq("101"),
-                eq(pm)
+                any()
         );
+    }
+
+    @Test
+    @DisplayName("register validate email/password/duplicate và fallback fullName")
+    public void testRegisterValidationAndNameFallback() {
+        RegisterRequest badEmail = new RegisterRequest();
+        badEmail.setEmail("invalid-email");
+        badEmail.setPassword("secret123");
+        assertThrows(com.pms.backend.exception.ValidationException.class, () -> authService.register(badEmail));
+
+        RegisterRequest shortPw = new RegisterRequest();
+        shortPw.setEmail("ok@test.com");
+        shortPw.setPassword("123");
+        assertThrows(com.pms.backend.exception.ValidationException.class, () -> authService.register(shortPw));
+
+        RegisterRequest dup = new RegisterRequest();
+        dup.setEmail("dup@test.com");
+        dup.setPassword("secret123");
+        when(userRepository.findByEmailIgnoreCase("dup@test.com")).thenReturn(Optional.of(new User()));
+        assertThrows(com.pms.backend.exception.BusinessException.class, () -> authService.register(dup));
+
+        RegisterRequest noName = new RegisterRequest();
+        noName.setEmail("alice@test.com");
+        noName.setPassword("secret123");
+        when(userRepository.findByEmailIgnoreCase("alice@test.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(77L);
+            return u;
+        });
+        UserResponse res = authService.register(noName);
+        assertEquals("alice", res.getFullName());
     }
 }

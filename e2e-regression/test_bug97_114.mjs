@@ -307,7 +307,7 @@ async function run() {
     const uiChecks = await page.evaluate(() => {
       const txt = document.body.innerText;
       const btns = Array.from(document.querySelectorAll('button'));
-      const hasEditModalBtn = btns.some((b) => (b.getAttribute('title') || '').includes('Chỉnh sửa') || (b.textContent || '').includes('Chỉnh sửa'));
+      const hasEditModalBtn = btns.some((b) => (b.getAttribute('title') || '').includes('Chỉnh sửa đầy đủ'));
       const hasWatchBtn = btns.some((b) => (b.textContent || '').includes('Theo dõi') || (b.getAttribute('title') || '').includes('Theo dõi'));
       const commentMatches = txt.match(/BÌNH LUẬN/g) || [];
       return { hasEditModalBtn, hasWatchBtn, commentHeaderCount: commentMatches.length };

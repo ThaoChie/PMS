@@ -26,10 +26,10 @@ public class ProjectListHibernateDao extends BaseHibernateDao {
         query.where(cb.and(predicates.toArray(new Predicate[0])));
 
         // Sorting
-        if ("name,asc".equalsIgnoreCase(sort)) {
-            query.orderBy(cb.asc(root.get("name")));
+        if ("name".equalsIgnoreCase(sort) || "name,asc".equalsIgnoreCase(sort)) {
+            query.orderBy(cb.asc(cb.lower(root.get("name"))));
         } else if ("name,desc".equalsIgnoreCase(sort)) {
-            query.orderBy(cb.desc(root.get("name")));
+            query.orderBy(cb.desc(cb.lower(root.get("name"))));
         } else {
             query.orderBy(cb.desc(root.get("updatedAt")));
         }

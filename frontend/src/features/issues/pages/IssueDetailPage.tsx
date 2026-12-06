@@ -240,11 +240,15 @@ export default function IssueDetailPage({
       if (!detail.issueKey && detail.issueId && issue?.id && String(detail.issueId) !== String(issue.id)) {
         return;
       }
+      if (isEditing || editingSummary || editingDescription) {
+        setConcurrentConflict(true);
+        return;
+      }
       fetchDetail();
     };
     window.addEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleIssueChanged);
-  }, [fetchDetail, issueKey, issue?.id, issue?.projectId]);
+  }, [fetchDetail, issueKey, issue?.id, issue?.projectId, isEditing, editingSummary, editingDescription]);
 
   useEffect(() => {
     if (!issue?.projectId || issue.projectId === currentProject?.id) return;
@@ -554,8 +558,9 @@ export default function IssueDetailPage({
             )}
             <button
               type="button"
+              disabled={actionLoading || isProjectClosed}
               onClick={async () => {
-                if (!issue || actionLoading) return;
+                if (!issue || actionLoading || isProjectClosed) return;
                 const nextWatching = !issue.isWatching;
                 try {
                   if (nextWatching) {
@@ -574,12 +579,18 @@ export default function IssueDetailPage({
                   toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái theo dõi');
                 }
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors shadow-sm ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${
                 issue.isWatching
                   ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
                   : 'bg-white border-[#E5E5E7] text-[#1A1A1A] hover:bg-[#F7F7F8]'
               }`}
-              title={issue.isWatching ? 'Đang theo dõi — Nhấn để bỏ theo dõi' : 'Theo dõi công việc'}
+              title={
+                isProjectClosed
+                  ? 'Dự án đã đóng — không thể thay đổi trạng thái theo dõi'
+                  : issue.isWatching
+                  ? 'Đang theo dõi — Nhấn để bỏ theo dõi'
+                  : 'Theo dõi công việc'
+              }
             >
               {issue.isWatching ? <Eye className="w-3.5 h-3.5 text-blue-600" /> : <EyeOff className="w-3.5 h-3.5 text-[#6B6B70]" />}
               <span>{issue.isWatching ? 'Đang theo dõi' : 'Theo dõi'}</span>
@@ -655,6 +666,9 @@ export default function IssueDetailPage({
               type="button"
               onClick={() => {
                 setConcurrentConflict(false);
+                setIsEditing(false);
+                setEditingSummary(false);
+                setEditingDescription(false);
                 fetchDetail();
               }}
               className="px-2.5 py-1 bg-amber-600 text-white rounded text-[11px] font-medium hover:bg-amber-700"
@@ -770,7 +784,6 @@ export default function IssueDetailPage({
                     <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">Hạn chót</label>
                     <input
                       type="date"
-                      min={getLocalTodayKey()}
                       value={editForm.dueDate}
                       onChange={(e) => setEditForm((f) => ({ ...f, dueDate: e.target.value }))}
                       className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
@@ -1090,7 +1103,7 @@ export default function IssueDetailPage({
                 projectId={issue.projectId}
                 projectMembers={projectMembers}
                 canEdit={canEdit}
-                canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask))}
+                canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(issueProject?.allowMemberDeleteSubtask))}
                 onSelectSubtask={onSelectSubtask}
                 onSubtaskCreated={fetchDetail}
               />

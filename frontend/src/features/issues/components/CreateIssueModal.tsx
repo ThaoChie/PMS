@@ -43,9 +43,14 @@ function Field({
 
 export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIssueModalProps) {
   const { projects, currentProject } = useProjectStore();
+  const activeProjects = projects.filter((p) => String(p.status || '').toUpperCase() !== 'CLOSED');
+  const initialProjectId =
+    currentProject && String(currentProject.status || '').toUpperCase() !== 'CLOSED'
+      ? currentProject.id
+      : activeProjects[0]?.id || '';
 
   const [form, setForm] = useState({
-    projectId: currentProject ? currentProject.id : (projects[0]?.id || ''),
+    projectId: initialProjectId,
     summary: '',
     description: '',
     type: 'TASK' as string,
@@ -242,11 +247,15 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   className={selectCls}
                   required
                 >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.key})
-                    </option>
-                  ))}
+                  {activeProjects.length === 0 ? (
+                    <option value="">Không có dự án đang hoạt động</option>
+                  ) : (
+                    activeProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.key})
+                      </option>
+                    ))
+                  )}
                 </select>
               </Field>
               <Field label="Loại công việc" required>
@@ -260,7 +269,6 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   <option value="STORY">Story (Yêu cầu tính năng)</option>
                   <option value="BUG">Bug (Lỗi phần mềm)</option>
                   <option value="EPIC">Epic (Tính năng lớn)</option>
-                  <option value="SUB_TASK">Sub-task (Tác vụ con)</option>
                 </select>
               </Field>
             </div>
@@ -304,12 +312,11 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   ))}
                 </select>
               </Field>
-              <Field label="Người thực hiện" required>
+              <Field label="Người thực hiện" optional>
                 <select
                   value={form.assigneeId}
                   onChange={(e) => set('assigneeId', e.target.value)}
                   className={selectCls}
-                  required
                 >
                   <option value="">Chưa phân công</option>
                   {members.map((m) => (
@@ -350,13 +357,12 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   className={`${inputCls} bg-[#F7F7F8] text-[#6B6B70] cursor-not-allowed`}
                 />
               </Field>
-              <Field label="Hạn chót" required>
+              <Field label="Hạn chót" optional>
                 <input
                   type="date"
                   value={form.dueDate}
                   onChange={(e) => set('dueDate', e.target.value)}
                   className={inputCls}
-                  required
                 />
               </Field>
             </div>

@@ -175,5 +175,23 @@ public class CommentServiceTest {
 
         when(userRepository.findAll()).thenReturn(List.of(author));
         assertEquals(1, commentService.searchProjectUsers(null, "Author", author).size());
+
+        // createComment notifies watchers who were not mentioned
+        User watcher = new User();
+        watcher.setId(88L);
+        watcher.setEmail("watcher@test.com");
+        watcher.setFullName("Watcher");
+        when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-1")).thenReturn(Optional.of(issue));
+        when(commentRepository.save(any(Comment.class))).thenAnswer(inv -> {
+            Comment saved = inv.getArgument(0);
+            saved.setId(77L);
+            return saved;
+        });
+        when(watcherService.getWatchers(10L)).thenReturn(List.of(watcher));
+        com.pms.backend.dto.CreateCommentRequest cReq = new com.pms.backend.dto.CreateCommentRequest();
+        cReq.setContent("<p>Check this out</p>");
+        assertNotNull(commentService.createComment("TEST-1", cReq, author));
+        verify(notificationService).notify(eq(com.pms.backend.enu.NotificationType.STATUS_CHANGED),
+                eq(List.of(watcher)), anyString(), anyString(), anyString(), eq("TEST-1"), eq(author));
     }
 }

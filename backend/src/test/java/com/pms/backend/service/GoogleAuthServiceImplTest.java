@@ -106,5 +106,19 @@ class GoogleAuthServiceImplTest {
         // 5. Locked user throws
         existing.setStatus(UserStatus.LOCKED);
         assertThrows(UnauthorizedException.class, () -> service.loginWithGoogle(req));
+
+        // 6. Blank idToken throws
+        GoogleLoginRequest blankReq = new GoogleLoginRequest();
+        blankReq.setIdToken("   ");
+        assertThrows(UnauthorizedException.class, () -> service.loginWithGoogle(blankReq));
+    }
+
+    @Test
+    void verifyGoogleIdToken_invalidTokenReturnsNullOrThrows() throws Exception {
+        GoogleAuthServiceImpl realVerifyService = new GoogleAuthServiceImpl(
+                userRepository, tokenProvider, refreshTokenService, new AppProperties());
+        GoogleLoginRequest req = new GoogleLoginRequest();
+        req.setIdToken("not.a.valid.jwt");
+        assertThrows(UnauthorizedException.class, () -> realVerifyService.loginWithGoogle(req));
     }
 }

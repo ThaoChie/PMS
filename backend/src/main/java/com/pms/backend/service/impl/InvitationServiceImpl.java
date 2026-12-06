@@ -99,9 +99,6 @@ public class InvitationServiceImpl implements IInvitationService {
         }
 
         Optional<User> recipientOpt = userRepository.findByEmailIgnoreCase(email);
-        if (recipientOpt.isEmpty()) {
-            throw new BusinessException(ErrorCode.USER_NOT_FOUND, "Email này không tồn tại");
-        }
         assertNotAlreadyMember(projectId, recipientOpt);
 
         LocalDateTime now = LocalDateTime.now();
@@ -374,5 +371,53 @@ public class InvitationServiceImpl implements IInvitationService {
 
         auditService.log("CANCEL_INVITATION", "PROJECT", projectId, projectId, null,
                 "Cancelled pending invitation for " + invitation.getEmail());
+    }
+
+    @Override
+    @Transactional
+    public void processPendingInvitationsForNewUser(User user) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            return;
+        }
+        String email = user.getEmail().trim().toLowerCase();
+        LocalDateTime now = LocalDateTime.now();
+        List<Invitation> pendingInvs = invitationRepository.findByEmailIgnoreCaseAndStatus(email, InvitationStatus.PENDING);
+        for (Invitation inv : pendingInvs) {
+            Project project = inv.getProject();
+            if (project == null || project.getStatus() == ProjectStatus.CLOSED) {
+                inv.setStatus(InvitationStatus.CANCELLED);
+                invitationRepository.save(inv);
+                continue;
+            }
+            if (inv.getExpiresAt() != null && inv.getExpiresAt().isBefore(now)) {
+                inv.setStatus(InvitationStatus.EXPIRED);
+                invitationRepository.save(inv);
+                continue;
+            }
+            ProjectRole invitedRole = inv.getRole() != null ? inv.getRole() : ProjectRole.MEMBER;
+            if (!memberRepository.existsByProjectIdAndUserId(project.getId(), user.getId())) {
+                ProjectMember member = new ProjectMember();
+                member.setProject(project);
+                member.setUser(user);
+                member.setRole(invitedRole);
+                memberRepository.save(member);
+            }
+            inv.setStatus(InvitationStatus.ACCEPTED);
+            invitationRepository.save(inv);
+
+            if (notificationService != null && inv.getInvitedBy() != null
+                    && !inv.getInvitedBy().getId().equals(user.getId())) {
+                notificationService.notify(
+                        NotificationType.INVITE_RESPONDED,
+                        List.of(inv.getInvitedBy()),
+                        "Thành viên mới đã tham gia dự án " + project.getName(),
+                        user.getFullName() + " (" + user.getEmail() + ") đã đăng ký và tham gia dự án "
+                                + project.getName() + " với vai trò " + invitedRole.getVietnameseLabel(),
+                        "/projects/" + project.getId() + "/members",
+                        String.valueOf(inv.getId()),
+                        user
+                );
+            }
+        }
     }
 }

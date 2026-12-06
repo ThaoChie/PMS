@@ -72,8 +72,7 @@ class UserServiceImplTest {
 
         MockMultipartFile file = new MockMultipartFile("avatar", "a.png", "image/png", new byte[]{1});
         when(fileStorageService.uploadFile(file)).thenReturn("uuid-a.png");
-        when(fileStorageService.getFileUrl("uuid-a.png")).thenReturn("/files/uuid-a.png");
-        assertEquals("/files/uuid-a.png", service.updateAvatar(1L, file));
+        assertEquals("/api/users/avatars/uuid-a.png", service.updateAvatar(1L, file));
         verify(fileValidator).validateImage(file);
     }
 

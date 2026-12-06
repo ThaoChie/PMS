@@ -43,6 +43,12 @@ public class AuthServiceImpl implements IAuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private INotificationService notificationService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private IInvitationService invitationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.pms.backend.dao.ProjectMemberRepository memberRepository;
+
     public AuthServiceImpl(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider tokenProvider,
@@ -90,6 +96,13 @@ public class AuthServiceImpl implements IAuthService {
     @Transactional
     public UserResponse register(RegisterRequest request) {
         String email = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+        if (email.isEmpty() || !email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+            throw new com.pms.backend.exception.ValidationException("Email không đúng định dạng");
+        }
+        String rawPassword = request.getPassword();
+        if (rawPassword == null || rawPassword.isBlank() || rawPassword.length() < 6) {
+            throw new com.pms.backend.exception.ValidationException("Mật khẩu phải có ít nhất 6 ký tự");
+        }
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new BusinessException("Email này đã được đăng ký trong hệ thống");
         }
@@ -110,10 +123,14 @@ public class AuthServiceImpl implements IAuthService {
 
         user = userRepository.save(user);
 
-        // Sync pending invitations for the newly registered email:
+        // Sync pending invitations for the newly registered email (BUG-144):
         // - Cancel invitations for closed projects, expire overdue ones
-        // - Keep valid pending invitations in PENDING state so the user can Accept/Decline in Notification Center / Invitations page
-        if (invitationRepository != null) {
+        // - Auto-accept valid pending invitations, add user to ProjectMember, and notify inviter
+        if (invitationService != null) {
+            try {
+                invitationService.processPendingInvitationsForNewUser(user);
+            } catch (Exception ignored) {}
+        } else if (invitationRepository != null) {
             try {
                 LocalDateTime now = LocalDateTime.now();
                 List<Invitation> pendingInvs = invitationRepository.findByEmailIgnoreCaseAndStatus(email, InvitationStatus.PENDING);
@@ -128,16 +145,27 @@ public class AuthServiceImpl implements IAuthService {
                         invitationRepository.save(inv);
                         continue;
                     }
-                    if (notificationService != null && inv.getProject() != null) {
+                    ProjectRole invitedRole = inv.getRole() != null ? inv.getRole() : ProjectRole.MEMBER;
+                    if (memberRepository != null && inv.getProject() != null
+                            && !memberRepository.existsByProjectIdAndUserId(inv.getProject().getId(), user.getId())) {
+                        com.pms.backend.model.ProjectMember member = new com.pms.backend.model.ProjectMember();
+                        member.setProject(inv.getProject());
+                        member.setUser(user);
+                        member.setRole(invitedRole);
+                        memberRepository.save(member);
+                    }
+                    inv.setStatus(InvitationStatus.ACCEPTED);
+                    invitationRepository.save(inv);
+                    if (notificationService != null && inv.getProject() != null && inv.getInvitedBy() != null) {
                         notificationService.notify(
-                                NotificationType.INVITE_RECEIVED,
-                                List.of(user),
-                                "Lời mời tham gia dự án: " + inv.getProject().getName(),
-                                "Bạn được mời tham gia dự án " + inv.getProject().getName() + " với vai trò "
-                                        + (inv.getRole() != null ? inv.getRole().name() : ProjectRole.MEMBER.name()),
-                                "/notifications?tab=invite",
+                                NotificationType.INVITE_RESPONDED,
+                                List.of(inv.getInvitedBy()),
+                                "Thành viên mới đã tham gia dự án " + inv.getProject().getName(),
+                                user.getFullName() + " (" + user.getEmail() + ") đã đăng ký và tham gia dự án "
+                                        + inv.getProject().getName() + " với vai trò " + invitedRole.getVietnameseLabel(),
+                                "/projects/" + inv.getProject().getId() + "/members",
                                 String.valueOf(inv.getId()),
-                                inv.getInvitedBy()
+                                user
                         );
                     }
                 }

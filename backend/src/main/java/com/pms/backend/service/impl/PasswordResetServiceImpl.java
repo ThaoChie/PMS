@@ -66,6 +66,9 @@ public class PasswordResetServiceImpl implements IPasswordResetService {
         }
 
         User user = userOpt.get();
+        if (user.getProvider() == com.pms.backend.enu.AuthProvider.GOOGLE) {
+            throw new BusinessException("Tài khoản này sử dụng đăng nhập Google và không đặt lại mật khẩu tại đây");
+        }
         String rawToken = UUID.randomUUID().toString();
         String tokenHash = hashToken(rawToken);
 
@@ -106,6 +109,12 @@ public class PasswordResetServiceImpl implements IPasswordResetService {
         }
 
         User user = resetToken.getUser();
+        if (user.getProvider() == com.pms.backend.enu.AuthProvider.GOOGLE) {
+            throw new BusinessException("Tài khoản đăng nhập bằng Google không thể đặt mật khẩu nội bộ tại đây");
+        }
+        if (newPassword == null || newPassword.length() < 6) {
+            throw new com.pms.backend.exception.ValidationException("Mật khẩu mới phải có ít nhất 6 ký tự");
+        }
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 

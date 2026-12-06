@@ -23,6 +23,15 @@ public class UserController {
 
     private final IUserService userService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.pms.backend.service.interfaces.IFileStorageService fileStorageService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.pms.backend.dao.IssueAttachmentRepository attachmentRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.pms.backend.security.ProjectSecurity projectSecurity;
+
     public UserController(IUserService userService) {
         this.userService = userService;
     }
@@ -53,6 +62,32 @@ public class UserController {
         return ApiResponse.success(Map.of("avatarUrl", avatarUrl));
     }
 
+    @GetMapping("/avatars/{fileName:.+}")
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> getAvatar(@PathVariable String fileName) {
+        if (fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+            return org.springframework.http.ResponseEntity.badRequest().build();
+        }
+        if (fileStorageService == null) {
+            return org.springframework.http.ResponseEntity.notFound().build();
+        }
+        if (attachmentRepository != null && attachmentRepository.findFirstByFileUrlEndingWith("/" + fileName).isPresent()) {
+            return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).build();
+        }
+        byte[] data = fileStorageService.loadFileData(fileName);
+        if (data == null) {
+            return org.springframework.http.ResponseEntity.notFound().build();
+        }
+        String contentType = fileStorageService.getContentType(fileName);
+        String normalizedType = contentType != null ? contentType.toLowerCase().split(";")[0].trim() : "";
+        if (!java.util.Set.of("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp").contains(normalizedType)) {
+            return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).build();
+        }
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(normalizedType))
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .body(new org.springframework.core.io.ByteArrayResource(data));
+    }
+
     @PutMapping("/me/password")
     public ApiResponse<String> changePasswordPut(@Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(getCurrentUserId(), request);
@@ -66,8 +101,12 @@ public class UserController {
     }
 
     @GetMapping("/search")
+    @org.springframework.security.access.prepost.PreAuthorize("#projectId == null or @projectSecurity.isMember(#projectId)")
     public ApiResponse<List<UserResponse>> searchUsers(@RequestParam(required = false) String q,
                                                        @RequestParam(required = false) Long projectId) {
+        if (projectId != null && projectSecurity != null && !projectSecurity.isMember(projectId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền thực hiện hành động này");
+        }
         List<User> users = userService.searchUsers(q, projectId);
         return ApiResponse.success(users.stream().map(UserResponse::from).collect(Collectors.toList()));
     }

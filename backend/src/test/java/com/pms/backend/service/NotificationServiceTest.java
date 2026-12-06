@@ -150,4 +150,25 @@ public class NotificationServiceTest {
         notificationService.markAllAsRead(200L);
         verify(notificationRepository, times(1)).markAllAsReadForUser(200L);
     }
+
+    @Test
+    void markAsReadByTypeAndData_vaNotifyEdgeCases() {
+        notificationService.markAsReadByTypeAndData(null, NotificationType.MENTION, "K-1");
+        notificationService.markAsReadByTypeAndData(200L, NotificationType.MENTION, "  ");
+        verify(notificationRepository, never()).markAsReadByRecipientAndTypeAndData(any(), any(), any());
+
+        notificationService.markAsReadByTypeAndData(200L, NotificationType.MENTION, "K-1");
+        verify(notificationRepository).markAsReadByRecipientAndTypeAndData(200L, NotificationType.MENTION, "K-1");
+
+        notificationService.notify(NotificationType.MENTION, java.util.List.of(), "t", "m", "/l", "d", null);
+
+        User self = new User();
+        self.setId(1L);
+        self.setEmail("self@test.com");
+        User selfByEmail = new User();
+        selfByEmail.setId(2L);
+        selfByEmail.setEmail("SELF@test.com");
+        notificationService.notify(NotificationType.MENTION, java.util.List.of(self, selfByEmail), "t", "m", "/l", "d", self);
+        verify(notificationRepository, never()).save(any());
+    }
 }

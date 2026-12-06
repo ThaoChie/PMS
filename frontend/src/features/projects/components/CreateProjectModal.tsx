@@ -47,6 +47,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
   const [memberEmails, setMemberEmails] = useState<string[]>(['']);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [inviteResults, setInviteResults] = useState<Record<string, string> | null>(null);
 
   const suggestTimerRef = useRef<any>(null);
@@ -61,6 +62,9 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
 
   function handleNameChange(n: string) {
     setName(n);
+    if (n.trim()) {
+      setNameError(null);
+    }
     if (!isKeyManuallyEdited) {
       const localBase = generateBaseKey(n);
       setKey(localBase);
@@ -128,9 +132,16 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !key.trim()) return;
+    if (!name.trim()) {
+      setNameError('Tên dự án không được để trống');
+      return;
+    }
+    if (key.trim().length < 2) {
+      return;
+    }
     setSaving(true);
     setError(null);
+    setNameError(null);
     try {
       const validEmails = Array.from(
         new Set(memberEmails.map((e) => e.trim().toLowerCase()).filter(Boolean))
@@ -292,11 +303,14 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
                 value={name}
                 onChange={(e) => handleNameChange(e.target.value)}
                 placeholder="Ví dụ: Thiết kế di động"
-                className={inputCls}
+                className={`${inputCls} ${nameError ? 'border-[#E53E3E] focus:border-[#E53E3E]' : ''}`}
                 maxLength={100}
                 required
                 autoFocus
               />
+              {nameError && (
+                <p className="text-xs text-[#E53E3E] mt-1">{nameError}</p>
+              )}
             </div>
 
             <div>
@@ -315,13 +329,21 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
                 onChange={(e) => handleKeyChange(e.target.value)}
                 placeholder="Ví dụ: TEST1"
                 className={`${inputCls} font-mono uppercase ${
-                  keyWarning ? 'border-amber-400 focus:border-amber-500' : ''
+                  key.trim().length === 1
+                    ? 'border-[#E53E3E] focus:border-[#E53E3E]'
+                    : keyWarning
+                    ? 'border-amber-400 focus:border-amber-500'
+                    : ''
                 }`}
                 maxLength={10}
                 required
               />
 
-              {keyWarning ? (
+              {key.trim().length === 1 ? (
+                <p className="text-xs text-[#E53E3E] mt-1">
+                  Mã dự án phải có tối thiểu 2 ký tự (2–10 ký tự chữ hoa/số).
+                </p>
+              ) : keyWarning ? (
                 <div className="flex items-center justify-between gap-2 mt-1.5 p-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -391,7 +413,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
                 Mời thành viên ban đầu <span className="text-[10px] text-[#9B9B9F] font-normal">(tùy chọn)</span>
               </label>
               <p className="text-[11px] text-[#6B6B70] mb-2 leading-relaxed">
-                Hệ thống sẽ gửi email lời mời tham gia dự án tới các địa chỉ email đã đăng ký tài khoản trên hệ thống.
+                Hệ thống sẽ gửi email lời mời tham gia dự án tới các địa chỉ email hợp lệ (bao gồm cả email chưa đăng ký tài khoản).
               </p>
               <div className="space-y-2">
                 {memberEmails.map((email, i) => (
@@ -434,7 +456,7 @@ export default function CreateProjectModal({ onClose, onSubmitSuccess }: CreateP
               </button>
               <button
                 type="submit"
-                disabled={saving || !name.trim() || !key.trim() || !!keyWarning}
+                disabled={saving || !name.trim() || key.trim().length < 2 || !!keyWarning}
                 className="px-4 py-2 min-h-[44px] bg-[#E53E3E] text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-[#C53030] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? 'Đang tạo…' : 'Tạo dự án'}

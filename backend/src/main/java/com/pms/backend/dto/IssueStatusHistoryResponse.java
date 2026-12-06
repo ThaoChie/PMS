@@ -18,7 +18,11 @@ public class IssueStatusHistoryResponse {
         res.setFromStatus(history.getFromStatus() != null ? history.getFromStatus().getName() : null);
         res.setToStatus(history.getToStatus() != null ? history.getToStatus().getName() : null);
         res.setChangedBy(UserResponse.from(history.getChangedBy()));
-        res.setComment(history.getComment());
+        String comment = history.getComment();
+        if ("Issue created".equalsIgnoreCase(comment)) {
+            comment = "Khởi tạo công việc";
+        }
+        res.setComment(comment);
         res.setChangedAt(history.getChangedAt());
         return res;
     }

@@ -20,7 +20,7 @@ import CommentSection from '../../comments/components/CommentSection';
 import WorklogSection from '../../worklog/components/WorklogSection';
 import TransitionModal from '../../workflow/components/TransitionModal';
 import IssueHistoryTimeline from './IssueHistoryTimeline';
-import { buildIssueDetailPath } from '../../../constants/routes';
+import { buildIssueDetailPath, resolveIssueProject } from '../../../constants/routes';
 import { ISSUE_CHANGED_EVENT, notifyIssueChanged, type IssueEventDetail } from '../../../utils/issueEvents';
 import { subscribeToProjectEvents } from '../../../services/projectEventStream';
 import {
@@ -58,7 +58,7 @@ export default function IssueDetailDrawer({
   onSelectSubtask,
   onUpdated,
 }: IssueDetailDrawerProps) {
-  const { currentProject } = useProjectStore();
+  const { projects, currentProject } = useProjectStore();
   // All hooks must be declared before any conditional return statements!
   const [issue, setIssue] = useState<Issue | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,9 +77,10 @@ export default function IssueDetailDrawer({
 
   const currentUser = useAuthStore((s) => s.user);
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
-  const isProjectClosed = currentProject?.status?.toUpperCase() === 'CLOSED';
+  const issueProject = issue ? (resolveIssueProject(issue, projects) || currentProject) : currentProject;
+  const isProjectClosed = issueProject?.status?.toUpperCase() === 'CLOSED';
   const resolvedRole = (
-    currentProject?.myRole ||
+    issueProject?.myRole ||
     (currentUser?.role?.toUpperCase() === 'ADMIN' ? 'admin' : undefined) ||
     'member'
   ).toLowerCase();
@@ -96,9 +97,9 @@ export default function IssueDetailDrawer({
     canEdit &&
     (isPmOrAdmin ||
       (isSubtask
-        ? Boolean(currentProject?.allowMemberDeleteSubtask)
-        : Boolean(currentProject?.allowMemberDeleteIssue)));
-  const canConvert = canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberConvertSubtask));
+        ? Boolean(issueProject?.allowMemberDeleteSubtask)
+        : Boolean(issueProject?.allowMemberDeleteIssue)));
+  const canConvert = canEdit && (isPmOrAdmin || Boolean(issueProject?.allowMemberConvertSubtask));
 
   // Edit form state (for full form toggle)
   const [isEditing, setIsEditing] = useState(false);
@@ -227,12 +228,16 @@ export default function IssueDetailDrawer({
         (!detail?.projectId || !issue?.projectId || String(detail.projectId) === String(issue.projectId));
 
       if (matchesKey || matchesId || isProjectWideSync) {
+        if (isEditing || editingSummary || editingDescription) {
+          setConcurrentConflict(true);
+          return;
+        }
         fetchDetail();
       }
     };
     window.addEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
     return () => window.removeEventListener(ISSUE_CHANGED_EVENT, handleExternalIssueChange);
-  }, [issue?.key, issue?.id, issue?.projectId, fetchDetail]);
+  }, [issue?.key, issue?.id, issue?.projectId, fetchDetail, isEditing, editingSummary, editingDescription]);
 
   useEffect(() => {
     if (!issue?.projectId || issue.projectId === currentProject?.id) return;
@@ -636,8 +641,9 @@ export default function IssueDetailDrawer({
             )}
             <button
               type="button"
+              disabled={actionLoading || isProjectClosed}
               onClick={async () => {
-                if (!issue || actionLoading) return;
+                if (!issue || actionLoading || isProjectClosed) return;
                 const nextWatching = !issue.isWatching;
                 try {
                   if (nextWatching) {
@@ -656,12 +662,18 @@ export default function IssueDetailDrawer({
                   toast.error(err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái theo dõi');
                 }
               }}
-              className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors ${
+              className={`w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                 issue.isWatching
                   ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
                   : 'text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8]'
               }`}
-              title={issue.isWatching ? 'Đang theo dõi — Nhấn để bỏ theo dõi' : 'Theo dõi công việc'}
+              title={
+                isProjectClosed
+                  ? 'Dự án đã đóng — không thể thay đổi trạng thái theo dõi'
+                  : issue.isWatching
+                  ? 'Đang theo dõi — Nhấn để bỏ theo dõi'
+                  : 'Theo dõi công việc'
+              }
             >
               {issue.isWatching ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
             </button>
@@ -900,7 +912,6 @@ export default function IssueDetailDrawer({
                 </label>
                 <input
                   type="date"
-                  min={getLocalTodayKey()}
                   value={editForm.dueDate}
                   onChange={(e) => setEditForm((f) => ({ ...f, dueDate: e.target.value }))}
                   className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
@@ -1116,7 +1127,7 @@ export default function IssueDetailDrawer({
               projectId={issue.projectId}
               projectMembers={projectMembers}
               canEdit={canEdit}
-              canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(currentProject?.allowMemberDeleteSubtask))}
+              canDeleteSubtask={canEdit && (isPmOrAdmin || Boolean(issueProject?.allowMemberDeleteSubtask))}
               onSelectSubtask={onSelectSubtask}
               onSubtaskCreated={async () => {
                 await fetchDetail();

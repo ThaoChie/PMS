@@ -7,6 +7,7 @@ export interface InlineIssueUpdates {
   dueDate?: string | null;
   estimates?: string | null;
   environment?: string | null;
+  labels?: string[];
   customFields?: Record<string, string>;
 }
 
@@ -43,6 +44,7 @@ export function buildInlineUpdatePayload(
   if (updates.priority !== undefined) payload.priority = updates.priority;
   if (updates.estimates !== undefined) payload.estimates = updates.estimates;
   if (updates.environment !== undefined) payload.environment = updates.environment;
+  if (updates.labels !== undefined) payload.labels = updates.labels;
   if (updates.customFields !== undefined) payload.customFields = updates.customFields;
 
   if (updates.assigneeId !== undefined) {

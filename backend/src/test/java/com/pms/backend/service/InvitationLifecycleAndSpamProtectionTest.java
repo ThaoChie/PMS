@@ -86,22 +86,25 @@ public class InvitationLifecycleAndSpamProtectionTest {
     }
 
     @Test
-    @DisplayName("Chặn gửi lời mời khi email chưa tồn tại trong hệ thống (BUG-84)")
-    public void testCreateInvitation_EmailNotFound_ThrowsBusinessException() {
+    @DisplayName("Cho phép gửi lời mời tới email hợp lệ chưa đăng ký tài khoản (BUG-142)")
+    public void testCreateInvitation_UnregisteredEmail_CreatesPendingInvitation() {
         InviteMemberRequest req = new InviteMemberRequest();
         req.setEmail("nonexistent@epms.com");
         req.setRole(ProjectRole.MEMBER);
 
         when(projectRepository.findById(120L)).thenReturn(Optional.of(project));
         when(userRepository.findByEmailIgnoreCase("nonexistent@epms.com")).thenReturn(Optional.empty());
+        when(invitationRepository.findByProjectIdAndEmailIgnoreCaseAndStatus(120L, "nonexistent@epms.com", InvitationStatus.PENDING))
+                .thenReturn(Optional.empty());
+        when(invitationRepository.save(any(Invitation.class))).thenAnswer(i -> i.getArgument(0));
 
-        BusinessException ex = assertThrows(BusinessException.class, () ->
-                invitationService.createInvitation(120L, req, pm));
+        Invitation inv = invitationService.createInvitation(120L, req, pm);
 
-        assertEquals(ErrorCode.USER_NOT_FOUND, ex.getErrorCode());
-        assertEquals("Email này không tồn tại", ex.getMessage());
-        verify(invitationRepository, never()).save(any());
-        verify(mailService, never()).sendMailAsync(anyString(), anyString(), anyString(), anyMap());
+        assertNotNull(inv);
+        assertEquals(InvitationStatus.PENDING, inv.getStatus());
+        assertEquals("nonexistent@epms.com", inv.getEmail());
+        verify(invitationRepository, times(1)).save(any(Invitation.class));
+        verify(mailService, times(1)).sendMailAsync(eq("nonexistent@epms.com"), anyString(), eq("invitation"), anyMap());
     }
 
     @Test
@@ -419,5 +422,60 @@ public class InvitationLifecycleAndSpamProtectionTest {
         assertEquals(InvitationStatus.EXPIRED, expiredForDecline.getStatus());
         verify(invitationRepository, times(1)).save(expiredForDecline);
         verify(notificationService, never()).notify(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("processPendingInvitationsForNewUser xử lý closed/expired/valid và getProjectInvitations trả danh sách")
+    public void testProcessPendingInvitationsForNewUserAndGetProjectInvitations() {
+        invitationService.processPendingInvitationsForNewUser(null);
+        User blankUser = new User();
+        blankUser.setEmail("   ");
+        invitationService.processPendingInvitationsForNewUser(blankUser);
+
+        User newUser = new User();
+        newUser.setId(55L);
+        newUser.setEmail("  NewUser@Test.com ");
+        newUser.setFullName("New User");
+
+        Project closedProject = new Project();
+        closedProject.setId(121L);
+        closedProject.setName("Closed");
+        closedProject.setStatus(com.pms.backend.enu.ProjectStatus.CLOSED);
+
+        Invitation closedInv = new Invitation();
+        closedInv.setId(401L);
+        closedInv.setProject(closedProject);
+        closedInv.setStatus(InvitationStatus.PENDING);
+
+        Invitation expiredInv = new Invitation();
+        expiredInv.setId(402L);
+        expiredInv.setProject(project);
+        expiredInv.setStatus(InvitationStatus.PENDING);
+        expiredInv.setExpiresAt(LocalDateTime.now().minusDays(1));
+
+        Invitation validInv = new Invitation();
+        validInv.setId(403L);
+        validInv.setProject(project);
+        validInv.setRole(ProjectRole.MEMBER);
+        validInv.setStatus(InvitationStatus.PENDING);
+        validInv.setExpiresAt(LocalDateTime.now().plusDays(2));
+        validInv.setInvitedBy(pm);
+
+        when(invitationRepository.findByEmailIgnoreCaseAndStatus("newuser@test.com", InvitationStatus.PENDING))
+                .thenReturn(List.of(closedInv, expiredInv, validInv));
+        when(memberRepository.existsByProjectIdAndUserId(120L, 55L)).thenReturn(false);
+
+        invitationService.processPendingInvitationsForNewUser(newUser);
+
+        assertEquals(InvitationStatus.CANCELLED, closedInv.getStatus());
+        assertEquals(InvitationStatus.EXPIRED, expiredInv.getStatus());
+        assertEquals(InvitationStatus.ACCEPTED, validInv.getStatus());
+        verify(memberRepository).save(any());
+        verify(notificationService).notify(eq(NotificationType.INVITE_RESPONDED), eq(List.of(pm)),
+                anyString(), anyString(), eq("/projects/120/members"), eq("403"), eq(newUser));
+
+        when(invitationRepository.findByProjectId(120L)).thenReturn(List.of(validInv));
+        List<Invitation> list = invitationService.getProjectInvitations(120L);
+        assertEquals(1, list.size());
     }
 }
