@@ -29,7 +29,7 @@ import { ApprovalsPage } from './features/approvals';
 
 import ToastContainer from './components/common/ToastContainer';
 import { useAuthStore } from './store/authStore';
-import { useProjectStore } from './store/projectStore';
+import { useProjectStore, mapProjectResponseToProject } from './store/projectStore';
 import { notifyIssueChanged, notifyProjectChanged } from './utils/issueEvents';
 import { subscribeToProjectEvents } from './services/projectEventStream';
 import { buildIssueDetailPath } from './constants/routes';
@@ -231,7 +231,12 @@ export default function App() {
         if (/^\d+$/.test(projIdOrKey)) {
           projectService
             .getProject(projIdOrKey)
-            .then(() => setProjectAccessError(null))
+            .then((res) => {
+              setProjectAccessError(null);
+              if (res?.data) {
+                setCurrentProject(mapProjectResponseToProject(res.data));
+              }
+            })
             .catch((err: any) => {
               const status = err?.response?.status || err?.status;
               setProjectAccessError({

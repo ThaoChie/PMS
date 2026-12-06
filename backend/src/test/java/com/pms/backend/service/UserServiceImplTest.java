@@ -74,6 +74,10 @@ class UserServiceImplTest {
         when(fileStorageService.uploadFile(file)).thenReturn("uuid-a.png");
         assertEquals("/api/users/avatars/uuid-a.png", service.updateAvatar(1L, file));
         verify(fileValidator).validateImage(file);
+
+        UpdateProfileRequest blankReq = new UpdateProfileRequest();
+        blankReq.setFullName("   ");
+        assertThrows(com.pms.backend.exception.ValidationException.class, () -> service.updateProfile(1L, blankReq));
     }
 
     @Test

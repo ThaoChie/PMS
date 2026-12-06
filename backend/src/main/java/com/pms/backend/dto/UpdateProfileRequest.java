@@ -15,7 +15,7 @@ public class UpdateProfileRequest {
     private String avatarUrl;
 
     public String getFullName() {
-        if (fullName != null && !fullName.isBlank()) {
+        if (fullName != null) {
             return fullName;
         }
         return name;
