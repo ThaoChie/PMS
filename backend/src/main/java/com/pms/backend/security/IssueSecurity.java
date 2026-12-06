@@ -148,9 +148,7 @@ public class IssueSecurity {
         }
 
         Long userId = user.getId();
-        boolean isReporter = issue.getReporter() != null && userId.equals(issue.getReporter().getId());
-        boolean isAssignee = issue.getAssignee() != null && userId.equals(issue.getAssignee().getId());
-        return isReporter || isAssignee;
+        return issue.getAssignee() != null && userId.equals(issue.getAssignee().getId());
     }
 
     public boolean canApprove(String issueKey) {

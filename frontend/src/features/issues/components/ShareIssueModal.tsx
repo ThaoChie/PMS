@@ -45,6 +45,7 @@ export default function ShareIssueModal({
 
   // Internal user suggestions & project member IDs
   const [projectMemberEmails, setProjectMemberEmails] = useState<Set<string>>(new Set());
+  const [knownInternalEmails, setKnownInternalEmails] = useState<Set<string>>(new Set());
   const [systemUsers, setSystemUsers] = useState<User[]>([]);
   const [isSearchingUsers, setIsSearchingUsers] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -59,6 +60,11 @@ export default function ShareIssueModal({
         if (!active) return;
         const members = res?.data || [];
         setProjectMemberEmails(new Set(members.map((u) => u.email.toLowerCase())));
+        setKnownInternalEmails((prev) => {
+          const next = new Set(prev);
+          members.forEach((u) => next.add(u.email.toLowerCase()));
+          return next;
+        });
         setSystemUsers(members);
       })
       .catch(() => {
@@ -79,7 +85,13 @@ export default function ShareIssueModal({
       userService
         .searchUsers(query)
         .then((res) => {
-          setSystemUsers(res?.data || []);
+          const list = res?.data || [];
+          setKnownInternalEmails((prev) => {
+            const next = new Set(prev);
+            list.forEach((u) => next.add(u.email.toLowerCase()));
+            return next;
+          });
+          setSystemUsers(list);
         })
         .catch(() => {
           // Ignore silent suggestion fetch errors
@@ -108,12 +120,11 @@ export default function ShareIssueModal({
 
   const nonMemberSelected = useMemo(() => {
     if (!projectId || projectMemberEmails.size === 0) return [];
-    const internalByEmail = new Map(systemUsers.map((u) => [u.email.toLowerCase(), u]));
     return selectedRecipients.filter((email) => {
       const lower = email.toLowerCase();
-      return internalByEmail.has(lower) && !projectMemberEmails.has(lower);
+      return knownInternalEmails.has(lower) && !projectMemberEmails.has(lower);
     });
-  }, [selectedRecipients, projectId, projectMemberEmails, systemUsers]);
+  }, [selectedRecipients, projectId, projectMemberEmails, knownInternalEmails]);
 
   function addRecipient(email: string) {
     const clean = email.trim();

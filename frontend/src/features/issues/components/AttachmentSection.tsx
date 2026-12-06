@@ -48,6 +48,7 @@ function getFileIcon(filename: string, contentType?: string) {
 
 const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf']);
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_TOTAL_ATTACHMENTS_SIZE = 50 * 1024 * 1024; // 50MB per issue
 
 export function resolveAttachmentUrl(url?: string): string {
   return resolveMediaUrl(url);
@@ -101,6 +102,14 @@ export default function AttachmentSection({
     }
 
     if (validFiles.length === 0) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const existingTotalSize = normalizedList.reduce((sum, item) => sum + (item.fileSize || 0), 0);
+    const batchSize = validFiles.reduce((sum, f) => sum + f.size, 0);
+    if (existingTotalSize + batchSize > MAX_TOTAL_ATTACHMENTS_SIZE) {
+      toast.error('Tổng dung lượng tệp đính kèm của công việc vượt quá giới hạn 50MB. Vui lòng chọn tệp nhẹ hơn hoặc giảm số lượng tệp.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }

@@ -702,7 +702,7 @@ export default function IssueTable({
                                   className="w-full h-9 px-3 bg-white border border-[#E5E5E7] hover:border-[#C5C5C8] rounded-lg text-xs font-medium text-[#1A1A1A] focus:outline-none focus:ring-1 focus:ring-[#1A1A1A] focus:border-[#1A1A1A] transition-colors"
                                 >
                                   <option value="Sub-task">Sub-task (Tác vụ con)</option>
-                                  <option value="Bug">Bug (Lỗi phát sinh)</option>
+                                  {isEpic && <option value="Bug">Bug (Lỗi phát sinh)</option>}
                                   {isEpic && <option value="Task">Task (Công việc)</option>}
                                 </select>
                               </div>

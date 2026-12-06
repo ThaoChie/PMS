@@ -91,11 +91,12 @@ public class AttachmentController {
             displayName = fileName.substring(fileName.indexOf('-') + 1);
         }
 
-        String encodedName = URLEncoder.encode(displayName, StandardCharsets.UTF_8).replace("+", "%20");
+        String safeDisplayName = sanitizeHeaderFilename(displayName);
+        String encodedName = URLEncoder.encode(safeDisplayName, StandardCharsets.UTF_8).replace("+", "%20");
 
         return ResponseEntity.ok()
                 .contentType(mediaType)
-                .header(HttpHeaders.CONTENT_DISPOSITION, dispositionType + "; filename=\"" + displayName + "\"; filename*=UTF-8''" + encodedName)
+                .header(HttpHeaders.CONTENT_DISPOSITION, dispositionType + "; filename=\"" + safeDisplayName + "\"; filename*=UTF-8''" + encodedName)
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .body(new ByteArrayResource(data));
@@ -123,13 +124,25 @@ public class AttachmentController {
         }
 
         String originalName = attachment.getFileName() != null ? attachment.getFileName() : fileName;
-        String encodedName = URLEncoder.encode(originalName, StandardCharsets.UTF_8).replace("+", "%20");
+        String safeOriginalName = sanitizeHeaderFilename(originalName);
+        String encodedName = URLEncoder.encode(safeOriginalName, StandardCharsets.UTF_8).replace("+", "%20");
 
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + originalName + "\"; filename*=UTF-8''" + encodedName)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeOriginalName + "\"; filename*=UTF-8''" + encodedName)
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .body(new ByteArrayResource(data));
+    }
+
+    private static String sanitizeHeaderFilename(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return "attachment";
+        }
+        String sanitized = rawName
+                .replaceAll("[\\r\\n\\t\"\\\\/;]", "_")
+                .replaceAll("[\\x00-\\x1F\\x7F]", "")
+                .trim();
+        return sanitized.isEmpty() ? "attachment" : sanitized;
     }
 }

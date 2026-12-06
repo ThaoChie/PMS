@@ -183,7 +183,11 @@ public class IssueServiceImpl implements IIssueService {
         }
         if (request.getParentId() != null) {
             Issue parent = issueRepository.findById(request.getParentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Parent issue not found"));
+                    .filter(p -> p.getDeletedAt() == null)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc cha"));
+            if (parent.getProject() == null || !parent.getProject().getId().equals(projectId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Công việc cha phải thuộc cùng dự án");
+            }
             if (parent.getType() == IssueType.SUB_TASK) {
                 throw new BusinessException(ErrorCode.SUBTASK_NESTING_NOT_ALLOWED, "Sub-task cannot be nested under another sub-task");
             }
@@ -193,8 +197,15 @@ public class IssueServiceImpl implements IIssueService {
 
         // Epic link check
         if (request.getEpicId() != null) {
+            if (issue.getType() == IssueType.EPIC || issue.getType() == IssueType.SUB_TASK) {
+                throw new ValidationException("Không thể gắn Epic cho công việc loại Epic hoặc Sub-task");
+            }
             Issue epic = issueRepository.findById(request.getEpicId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Epic not found"));
+                    .filter(e -> e.getDeletedAt() == null)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy Epic"));
+            if (epic.getProject() == null || !epic.getProject().getId().equals(projectId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Epic phải thuộc cùng dự án");
+            }
             if (epic.getType() != IssueType.EPIC) {
                 throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Selected epic issue is not of type EPIC");
             }
@@ -300,9 +311,11 @@ public class IssueServiceImpl implements IIssueService {
             res.setIsWatching(watcherService.isWatching(issue.getId(), currentUser.getId()));
         }
 
-        // Linked issues
+        // Linked issues (bỏ qua liên kết trỏ tới công việc đã xóa mềm)
         List<IssueLink> links = linkRepository.findAllLinksForIssue(issue.getId());
         List<LinkedIssueResponse> linkedResponses = links.stream()
+                .filter(l -> (l.getSourceIssue() == null || l.getSourceIssue().getDeletedAt() == null)
+                        && (l.getTargetIssue() == null || l.getTargetIssue().getDeletedAt() == null))
                 .map(l -> LinkedIssueResponse.from(l, issue.getId()))
                 .collect(Collectors.toList());
         res.setLinkedIssues(linkedResponses);
@@ -441,10 +454,22 @@ public class IssueServiceImpl implements IIssueService {
             issue.setResolution(request.getResolution());
         }
 
-        // Assignee change
-        if (Boolean.TRUE.equals(request.getClearAssignee()) || (request.getAssigneeId() != null && request.getAssigneeId() <= 0)) {
+        // Assignee change (UC006: chỉ PM/Admin hoặc Người thực hiện hiện tại mới có quyền phân công)
+        boolean clearingAssignee = Boolean.TRUE.equals(request.getClearAssignee())
+                || (request.getAssigneeId() != null && request.getAssigneeId() <= 0);
+        boolean settingAssignee = !clearingAssignee && request.getAssigneeId() != null && request.getAssigneeId() > 0;
+        boolean assigneeChanged = (clearingAssignee && issue.getAssignee() != null)
+                || (settingAssignee && (issue.getAssignee() == null || !request.getAssigneeId().equals(issue.getAssignee().getId())));
+        if (assigneeChanged && currentUser != null) {
+            boolean isPmOrAdmin = projectSecurity != null && projectSecurity.isPmOrAdmin(issue.getProject().getId());
+            boolean isCurrentAssignee = issue.getAssignee() != null && currentUser.getId().equals(issue.getAssignee().getId());
+            if (!isPmOrAdmin && !isCurrentAssignee) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Bạn không có quyền phân công người thực hiện cho công việc này");
+            }
+        }
+        if (clearingAssignee) {
             issue.setAssignee(null);
-        } else if (request.getAssigneeId() != null && request.getAssigneeId() > 0) {
+        } else if (settingAssignee) {
             User newAssignee = userRepository.findById(request.getAssigneeId())
                     .orElseThrow(() -> new ResourceNotFoundException("Assignee not found"));
             if (!memberRepository.existsByProjectIdAndUserId(issue.getProject().getId(), newAssignee.getId())) {
@@ -452,6 +477,10 @@ public class IssueServiceImpl implements IIssueService {
             }
             User oldAssignee = issue.getAssignee();
             issue.setAssignee(newAssignee);
+
+            if (watcherService != null) {
+                watcherService.watchIssue(issue, newAssignee);
+            }
 
             if (!newAssignee.getId().equals(currentUser.getId()) && (oldAssignee == null || !oldAssignee.getId().equals(newAssignee.getId()))) {
                 notificationService.notify(
@@ -597,6 +626,17 @@ public class IssueServiceImpl implements IIssueService {
         for (Issue st : subtasks) {
             st.setDeletedAt(now);
             issueRepository.save(st);
+            linkRepository.deleteBySourceIssueIdOrTargetIssueId(st.getId(), st.getId());
+        }
+
+        // Gỡ liên kết chết tới công việc/Epic vừa xóa
+        linkRepository.deleteBySourceIssueIdOrTargetIssueId(issue.getId(), issue.getId());
+        if (issue.getType() == IssueType.EPIC) {
+            List<Issue> epicChildren = issueRepository.findByEpicIdAndDeletedAtIsNull(issue.getId());
+            for (Issue child : epicChildren) {
+                child.setEpic(null);
+                issueRepository.save(child);
+            }
         }
 
         issueRepository.save(issue);
@@ -786,11 +826,21 @@ public class IssueServiceImpl implements IIssueService {
         if (epicKey == null || epicKey.isBlank()) {
             issue.setEpic(null);
         } else {
+            if (issue.getType() == IssueType.EPIC) {
+                throw new BusinessException(ErrorCode.EPIC_LINK_CYCLE, "Không thể gắn Epic cho một công việc đang là Epic");
+            }
+            if (issue.getType() == IssueType.SUB_TASK || issue.getParent() != null) {
+                throw new ValidationException("Không thể gắn Epic trực tiếp cho Sub-task");
+            }
             if (epicKey.equalsIgnoreCase(issueKey)) {
                 throw new BusinessException(ErrorCode.EPIC_LINK_CYCLE, "An issue cannot be its own Epic");
             }
             Issue epic = findIssue(epicKey);
 
+            if (issue.getProject() == null || epic.getProject() == null
+                    || !issue.getProject().getId().equals(epic.getProject().getId())) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "Epic phải thuộc cùng dự án với công việc");
+            }
             if (epic.getType() != IssueType.EPIC) {
                 throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Target issue is not of type EPIC");
             }
@@ -1077,8 +1127,19 @@ public class IssueServiceImpl implements IIssueService {
 
         Issue parent = findIssue(parentKey);
 
+        if (issue.getProject() == null || parent.getProject() == null
+                || !issue.getProject().getId().equals(parent.getProject().getId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "Công việc cha và Sub-task phải thuộc cùng một dự án");
+        }
+
         if (parent.getType() == IssueType.SUB_TASK) {
             throw new BusinessException(ErrorCode.SUBTASK_NESTING_NOT_ALLOWED, "Sub-task cannot have sub-tasks");
+        }
+
+        // Check if issue already has subtasks (BR-ISS-05: không cho lồng Sub-task 2 cấp)
+        List<Issue> existingSubtasks = issueRepository.findByParentIdAndDeletedAtIsNull(issue.getId());
+        if (existingSubtasks != null && !existingSubtasks.isEmpty()) {
+            throw new BusinessException(ErrorCode.SUBTASK_NESTING_NOT_ALLOWED, "Không thể chuyển công việc đang chứa công việc con thành Sub-task");
         }
 
         // Check if issue is an Epic with child issues (BR-COL-03)
@@ -1089,10 +1150,19 @@ public class IssueServiceImpl implements IIssueService {
             }
         }
 
-        // Unlink epic_id and inappropriate links in same transaction (BR-COL-03)
+        // Chỉ xóa liên kết trực tiếp giữa công việc con và công việc cha (giữ nguyên các liên kết khác)
         issue.setEpic(null);
-        linkRepository.deleteBySourceIssueIdOrTargetIssueId(issue.getId(), parent.getId());
-        linkRepository.deleteBySourceIssueIdOrTargetIssueId(parent.getId(), issue.getId());
+        List<IssueLink> issueLinks = linkRepository.findAllLinksForIssue(issue.getId());
+        for (IssueLink link : issueLinks) {
+            Long srcId = link.getSourceIssue() != null ? link.getSourceIssue().getId() : null;
+            Long tgtId = link.getTargetIssue() != null ? link.getTargetIssue().getId() : null;
+            boolean betweenIssueAndParent =
+                    (issue.getId().equals(srcId) && parent.getId().equals(tgtId)) ||
+                    (parent.getId().equals(srcId) && issue.getId().equals(tgtId));
+            if (betweenIssueAndParent) {
+                linkRepository.delete(link);
+            }
+        }
 
         issue.setType(IssueType.SUB_TASK);
         issue.setParent(parent);

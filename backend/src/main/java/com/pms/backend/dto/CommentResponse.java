@@ -28,7 +28,9 @@ public class CommentResponse {
         if (comment.getCreatedAt() != null) {
             res.setCreatedAt(TimeFormat.isoWithZone(comment.getCreatedAt()));
         }
-        if (comment.getUpdatedAt() != null) {
+        if (comment.getUpdatedAt() != null
+                && (comment.getCreatedAt() == null
+                    || comment.getUpdatedAt().isAfter(comment.getCreatedAt().plusNanos(50_000_000L)))) {
             res.setUpdatedAt(TimeFormat.isoWithZone(comment.getUpdatedAt()));
         }
         if (comment.getMentions() != null) {

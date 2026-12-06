@@ -90,6 +90,10 @@ export default function IssueDetailDrawer({
       (String(issue?.reporter?.id) === String(currentUser.id) ||
         String(issue?.assignee?.id) === String(currentUser.id))
   );
+  const isCurrentAssignee = Boolean(
+    currentUser?.id && String(issue?.assignee?.id) === String(currentUser.id)
+  );
+  const canAssign = !isProjectClosed && (isPmOrAdmin || isCurrentAssignee);
   const canEdit = !isProjectClosed && (isPmOrAdmin || isReporterOrAssignee);
   const canTransition = !isProjectClosed;
   const canComment = !isProjectClosed;
@@ -894,8 +898,9 @@ export default function IssueDetailDrawer({
                 </label>
                 <select
                   value={editForm.assigneeId}
+                  disabled={!canAssign}
                   onChange={(e) => setEditForm((f) => ({ ...f, assigneeId: e.target.value }))}
-                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A]"
+                  className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A] disabled:bg-[#F7F7F8] disabled:text-[#6B6B70] disabled:cursor-not-allowed"
                 >
                   <option value="">Chưa phân công</option>
                   {projectMembers.map((m) => (
@@ -1115,6 +1120,7 @@ export default function IssueDetailDrawer({
                 projectMembers={projectMembers}
                 projectEpics={projectEpics}
                 canEdit={canEdit}
+                canAssign={canAssign}
                 onUpdateField={handleUpdateField}
               />
             </div>

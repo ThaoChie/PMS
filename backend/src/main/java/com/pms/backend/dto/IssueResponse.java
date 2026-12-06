@@ -95,7 +95,7 @@ public class IssueResponse {
         res.setResolution(issue.getResolution());
         res.setVersion(issue.getVersion());
 
-        if (issue.getEpic() != null) {
+        if (issue.getEpic() != null && issue.getEpic().getDeletedAt() == null) {
             res.setEpicLink(issue.getEpic().getIssueKey());
             res.setEpicId(issue.getEpic().getId());
         }

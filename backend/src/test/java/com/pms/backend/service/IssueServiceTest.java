@@ -118,6 +118,7 @@ public class IssueServiceTest {
         Issue parentSubtask = new Issue();
         parentSubtask.setId(2L);
         parentSubtask.setType(IssueType.SUB_TASK);
+        parentSubtask.setProject(project);
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
         when(issueRepository.findById(2L)).thenReturn(Optional.of(parentSubtask));
@@ -239,8 +240,17 @@ public class IssueServiceTest {
         parent.setType(IssueType.TASK);
         parent.setProject(project);
 
+        Issue otherIssue = new Issue();
+        otherIssue.setId(99L);
+        otherIssue.setIssueKey("TEST-99");
+        otherIssue.setProject(project);
+
+        com.pms.backend.model.IssueLink directLink = new com.pms.backend.model.IssueLink(story, parent, com.pms.backend.enu.LinkType.RELATES_TO);
+        com.pms.backend.model.IssueLink unrelatedLink = new com.pms.backend.model.IssueLink(story, otherIssue, com.pms.backend.enu.LinkType.BLOCKS);
+
         when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-41")).thenReturn(Optional.of(story));
         when(issueRepository.findByIssueKeyAndDeletedAtIsNull("TEST-42")).thenReturn(Optional.of(parent));
+        when(linkRepository.findAllLinksForIssue(41L)).thenReturn(List.of(directLink, unrelatedLink));
 
         issueService.convertToSubtask("TEST-41", "TEST-42", user);
 
@@ -248,8 +258,8 @@ public class IssueServiceTest {
         assertEquals(parent, story.getParent());
         assertNull(story.getEpic());
 
-        verify(linkRepository, times(1)).deleteBySourceIssueIdOrTargetIssueId(41L, 42L);
-        verify(linkRepository, times(1)).deleteBySourceIssueIdOrTargetIssueId(42L, 41L);
+        verify(linkRepository, times(1)).delete(directLink);
+        verify(linkRepository, never()).delete(unrelatedLink);
         verify(issueRepository, times(1)).save(story);
     }
 
@@ -554,6 +564,7 @@ public class IssueServiceTest {
         dev.setEmail("dev@test.com");
         when(userRepository.findById(200L)).thenReturn(Optional.of(dev));
         when(memberRepository.existsByProjectIdAndUserId(1L, 200L)).thenReturn(true);
+        when(projectSecurity.isPmOrAdmin(1L)).thenReturn(true);
 
         UpdateIssueRequest upReq = new UpdateIssueRequest();
         upReq.setVersion(1);

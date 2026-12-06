@@ -17,6 +17,7 @@ interface AttributesPanelProps {
   projectMembers?: Array<{ id: string; name: string }>;
   projectEpics?: Array<{ key: string; summary: string }>;
   canEdit?: boolean;
+  canAssign?: boolean;
   onUpdateField?: (field: string, value: any) => Promise<void>;
 }
 
@@ -25,8 +26,10 @@ export default function AttributesPanel({
   projectMembers = [],
   projectEpics = [],
   canEdit = true,
+  canAssign,
   onUpdateField,
 }: AttributesPanelProps) {
+  const allowAssign = canAssign ?? canEdit;
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editingCustomField, setEditingCustomField] = useState<string | null>(null);
 
@@ -57,7 +60,7 @@ export default function AttributesPanel({
     <div className="border border-[#E5E5E7] rounded-lg overflow-hidden bg-white shadow-sm">
       {/* Assignee */}
       <AttrRow label="Người thực hiện">
-        {editingField === 'assignee' && canEdit && onUpdateField ? (
+        {editingField === 'assignee' && allowAssign && onUpdateField ? (
           <select
             autoFocus
             defaultValue={issue.assignee?.id || ''}
@@ -79,12 +82,12 @@ export default function AttributesPanel({
         ) : (
           <button
             type="button"
-            disabled={!canEdit}
-            onClick={() => canEdit && onUpdateField && setEditingField('assignee')}
+            disabled={!allowAssign}
+            onClick={() => allowAssign && onUpdateField && setEditingField('assignee')}
             className={`flex items-center justify-between w-full text-left py-1 px-1.5 -mx-1.5 rounded transition-colors group ${
-              canEdit && onUpdateField ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
+              allowAssign && onUpdateField ? 'hover:bg-[#F0F0F1] cursor-pointer' : 'cursor-default'
             }`}
-            title={canEdit ? 'Nhấp để thay đổi người thực hiện' : undefined}
+            title={allowAssign ? 'Nhấp để thay đổi người thực hiện' : 'Chỉ PM hoặc Người thực hiện hiện tại mới có quyền phân công'}
           >
             <div className="flex items-center gap-2 min-w-0">
               {issue.assignee ? (

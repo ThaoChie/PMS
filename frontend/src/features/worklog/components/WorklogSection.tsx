@@ -204,9 +204,13 @@ export default function WorklogSection({
 
       {!loading && !loadFailed && <WorklogList worklogs={worklogs} />}
 
-      {!canLog && (
+      {!canEdit ? (
+        <p className="text-[10px] text-[#9B9B9F] mt-2">
+          Dự án đã đóng, không thể ghi nhận thêm thời gian làm việc.
+        </p>
+      ) : !isAssignee ? (
         <p className="text-[10px] text-[#9B9B9F] mt-2">{MESSAGES.WORKLOG.ONLY_ASSIGNEE}</p>
-      )}
+      ) : null}
 
       <LogWorkModal
         isOpen={showModal}

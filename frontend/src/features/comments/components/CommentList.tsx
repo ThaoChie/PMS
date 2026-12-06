@@ -16,6 +16,16 @@ interface CommentListProps {
   submitting?: boolean;
 }
 
+function isCommentEdited(createdAt?: string, updatedAt?: string | null): boolean {
+  if (!createdAt || !updatedAt) return false;
+  const cTime = new Date(createdAt).getTime();
+  const uTime = new Date(updatedAt).getTime();
+  if (!Number.isNaN(cTime) && !Number.isNaN(uTime)) {
+    return uTime - cTime > 1000;
+  }
+  return updatedAt !== createdAt;
+}
+
 /** Tô đậm phần @Tên người được nhắc trong nội dung bình luận */
 function renderContent(content: string, members: User[]): React.ReactNode {
   const names = members
@@ -87,7 +97,7 @@ export default function CommentList({
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-xs font-medium text-[#1A1A1A]">{c.author?.name}</span>
                 <span className="text-[10px] text-[#9B9B9F]">{formatDateTime(c.createdAt)}</span>
-                {c.updatedAt && (
+                {isCommentEdited(c.createdAt, c.updatedAt) && (
                   <span className="text-[10px] text-[#9B9B9F] italic">
                     ({MESSAGES.COMMENT.EDITED_LABEL})
                   </span>
