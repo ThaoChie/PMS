@@ -106,7 +106,7 @@ public class SearchController {
 
         byte[] data = exportService.exportIssues(request, format, accessibleProjectIds, user.getId(), recentIds);
 
-        String filename = "issues-export-" + LocalDate.now() + "." + format.toLowerCase();
+        String filename = "issues-export-" + com.pms.backend.util.VnTimeUtils.todayVn() + "." + format.toLowerCase();
         MediaType mediaType = "csv".equalsIgnoreCase(format)
                 ? MediaType.parseMediaType("text/csv;charset=utf-8")
                 : MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

@@ -1,5 +1,6 @@
 import axiosClient from '../api/axiosClient';
 import { downloadBlob } from '../utils/download';
+import { getLocalTodayKey } from '../utils/dateUtils';
 import type { IssueSearchCriteria } from './searchService';
 
 export const exportService = {
@@ -19,7 +20,7 @@ export const exportService = {
           : 'text/csv;charset=utf-8;',
     });
 
-    const filename = `issues-export-${new Date().toISOString().slice(0, 10)}.${format}`;
+    const filename = `issues-export-${getLocalTodayKey()}.${format}`;
     downloadBlob(blob, filename);
   },
 };

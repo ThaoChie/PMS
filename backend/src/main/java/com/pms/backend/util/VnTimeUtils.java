@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Utility for converting between Vietnam business dates (UTC+7 / Asia/Ho_Chi_Minh)
@@ -46,5 +48,18 @@ public final class VnTimeUtils {
         return systemDateTime.atZone(ZoneId.systemDefault())
                 .withZoneSameInstant(VN_ZONE)
                 .toLocalDate();
+    }
+
+    public static String formatVnDateTime(LocalDateTime systemDateTime, DateTimeFormatter formatter) {
+        if (systemDateTime == null) {
+            return "";
+        }
+        return systemDateTime.atZone(ZoneId.systemDefault())
+                .withZoneSameInstant(VN_ZONE)
+                .format(formatter);
+    }
+
+    public static String nowVnFormatted(DateTimeFormatter formatter) {
+        return ZonedDateTime.now(VN_ZONE).format(formatter);
     }
 }

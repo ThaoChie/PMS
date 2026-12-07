@@ -272,8 +272,8 @@ public class ExportServiceImpl implements IExportService {
                 DurationParser.formatMinutes(issue.getOriginalEstimateMin()),
                 DurationParser.formatMinutes(issue.getRemainingEstimateMin()),
                 DurationParser.formatMinutes(issue.getTimeSpentMin()),
-                issue.getCreatedAt() != null ? issue.getCreatedAt().format(dtf) : "",
-                issue.getUpdatedAt() != null ? issue.getUpdatedAt().format(dtf) : ""
+                com.pms.backend.util.VnTimeUtils.formatVnDateTime(issue.getCreatedAt(), dtf),
+                com.pms.backend.util.VnTimeUtils.formatVnDateTime(issue.getUpdatedAt(), dtf)
         };
     }
 
@@ -327,7 +327,7 @@ public class ExportServiceImpl implements IExportService {
             String[][] metaInfo = {
                     {"Dự án:", project != null ? project.getName() + " (" + project.getProjectKey() + ")" : ""},
                     {"Người xuất:", exporterName},
-                    {"Thời điểm xuất:", java.time.LocalDateTime.now().format(dtf)},
+                    {"Thời điểm xuất:", com.pms.backend.util.VnTimeUtils.nowVnFormatted(dtf)},
                     {"Kỳ báo cáo:", (report != null && report.getFrom() != null ? report.getFrom().toString() : "") + " đến " + (report != null && report.getTo() != null ? report.getTo().toString() : "")},
                     {"Bộ lọc thành viên:", filter != null && filter.getMemberIds() != null && !filter.getMemberIds().isEmpty() ? filter.getMemberIds().toString() : "Tất cả"},
                     {"Bộ lọc vai trò:", filter != null && filter.getRoles() != null && !filter.getRoles().isEmpty() ? String.join(", ", filter.getRoles()) : "Tất cả"},
@@ -506,8 +506,8 @@ public class ExportServiceImpl implements IExportService {
                     createStyledNumericCell(r, 8, estH, styleHelper.getDataDecimalStyle(isZebra));
                     createStyledNumericCell(r, 9, spentH, styleHelper.getDataDecimalStyle(isZebra));
 
-                    createStyledCell(r, 10, sanitizeForSpreadsheet(is.getCreatedAt() != null ? is.getCreatedAt().format(dtf) : ""), styleHelper.getDataCenterStyle(isZebra));
-                    createStyledCell(r, 11, sanitizeForSpreadsheet(is.getUpdatedAt() != null ? is.getUpdatedAt().format(dtf) : ""), styleHelper.getDataCenterStyle(isZebra));
+                    createStyledCell(r, 10, sanitizeForSpreadsheet(com.pms.backend.util.VnTimeUtils.formatVnDateTime(is.getCreatedAt(), dtf)), styleHelper.getDataCenterStyle(isZebra));
+                    createStyledCell(r, 11, sanitizeForSpreadsheet(com.pms.backend.util.VnTimeUtils.formatVnDateTime(is.getUpdatedAt(), dtf)), styleHelper.getDataCenterStyle(isZebra));
                 }
             }
 
@@ -556,7 +556,7 @@ public class ExportServiceImpl implements IExportService {
                     createStyledNumericCell(r, 5, h, styleHelper.getDataDecimalStyle(isZebra));
                     createStyledNumericCell(r, 6, min, styleHelper.getDataIntegerStyle(isZebra));
                     createStyledCell(r, 7, sanitizeForSpreadsheet(wl.getComment()), styleHelper.getDataLeftStyle(isZebra));
-                    createStyledCell(r, 8, sanitizeForSpreadsheet(wl.getCreatedAt() != null ? wl.getCreatedAt().format(dtf) : ""), styleHelper.getDataCenterStyle(isZebra));
+                    createStyledCell(r, 8, sanitizeForSpreadsheet(com.pms.backend.util.VnTimeUtils.formatVnDateTime(wl.getCreatedAt(), dtf)), styleHelper.getDataCenterStyle(isZebra));
                 }
             }
 
@@ -604,7 +604,7 @@ public class ExportServiceImpl implements IExportService {
         appendCsvRow(sb, "BÁO CÁO NĂNG SUẤT DỰ ÁN");
         appendCsvRow(sb, "Dự án:", project != null ? project.getName() + " (" + project.getProjectKey() + ")" : "");
         appendCsvRow(sb, "Người xuất:", exporterName);
-        appendCsvRow(sb, "Thời điểm xuất:", java.time.LocalDateTime.now().format(dtf));
+        appendCsvRow(sb, "Thời điểm xuất:", com.pms.backend.util.VnTimeUtils.nowVnFormatted(dtf));
         appendCsvRow(sb, "Kỳ báo cáo:", (report != null && report.getFrom() != null ? report.getFrom().toString() : "") + " đến " + (report != null && report.getTo() != null ? report.getTo().toString() : ""));
         appendCsvRow(sb, "Bộ lọc thành viên:", filter != null && filter.getMemberIds() != null && !filter.getMemberIds().isEmpty() ? filter.getMemberIds().toString() : "Tất cả");
         appendCsvRow(sb, "Bộ lọc vai trò:", filter != null && filter.getRoles() != null && !filter.getRoles().isEmpty() ? String.join(", ", filter.getRoles()) : "Tất cả");
@@ -694,8 +694,8 @@ public class ExportServiceImpl implements IExportService {
                         is.getDueDate() != null ? is.getDueDate().toString() : "",
                         String.valueOf(estH),
                         String.valueOf(spentH),
-                        is.getCreatedAt() != null ? is.getCreatedAt().format(dtf) : "",
-                        is.getUpdatedAt() != null ? is.getUpdatedAt().format(dtf) : ""
+                        com.pms.backend.util.VnTimeUtils.formatVnDateTime(is.getCreatedAt(), dtf),
+                        com.pms.backend.util.VnTimeUtils.formatVnDateTime(is.getUpdatedAt(), dtf)
                 );
             }
         }
@@ -726,7 +726,7 @@ public class ExportServiceImpl implements IExportService {
                         String.valueOf(h),
                         String.valueOf(min),
                         wl.getComment() != null ? wl.getComment() : "",
-                        wl.getCreatedAt() != null ? wl.getCreatedAt().format(dtf) : ""
+                        com.pms.backend.util.VnTimeUtils.formatVnDateTime(wl.getCreatedAt(), dtf)
                 );
             }
         }

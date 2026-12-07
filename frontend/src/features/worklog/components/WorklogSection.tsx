@@ -24,6 +24,8 @@ interface WorklogSectionProps {
   role?: Role;
   /** Có cho phép ghi nhận thời gian không (false khi dự án đã đóng) */
   canEdit?: boolean;
+  /** Dự án chứa công việc đang ở trạng thái CLOSED */
+  isProjectClosed?: boolean;
   /** Gọi lại sau khi ghi nhận thời gian (để cha tải lại Issue vì remaining estimate đã đổi) */
   onChanged?: () => void;
 }
@@ -51,6 +53,7 @@ export default function WorklogSection({
   assigneeId,
   role,
   canEdit = true,
+  isProjectClosed = false,
   onChanged,
 }: WorklogSectionProps) {
   const currentUser = useAuthStore((s) => s.user);
@@ -204,7 +207,7 @@ export default function WorklogSection({
 
       {!loading && !loadFailed && <WorklogList worklogs={worklogs} />}
 
-      {!canEdit ? (
+      {isProjectClosed || !canEdit ? (
         <p className="text-[10px] text-[#9B9B9F] mt-2">
           Dự án đã đóng, không thể ghi nhận thêm thời gian làm việc.
         </p>

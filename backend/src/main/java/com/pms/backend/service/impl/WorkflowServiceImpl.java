@@ -539,10 +539,7 @@ public class WorkflowServiceImpl implements IWorkflowService {
                         .collect(Collectors.toList());
 
                 List<User> approverUsers = new ArrayList<>(approverMembers.stream().map(ProjectMember::getUser).distinct().toList());
-                if (savedIssue.getProject().getCreatedBy() != null && !approverUsers.contains(savedIssue.getProject().getCreatedBy())) {
-                    approverUsers.add(savedIssue.getProject().getCreatedBy());
-                }
-                approverUsers.removeIf(u -> u.getId().equals(currentUser.getId()));
+                approverUsers.removeIf(u -> u == null || u.getId().equals(currentUser.getId()));
 
                 if (!approverUsers.isEmpty()) {
                     notificationService.notify(

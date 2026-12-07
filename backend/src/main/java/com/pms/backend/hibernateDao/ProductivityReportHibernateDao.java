@@ -365,7 +365,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
                 }
 
                 // On-time check: on time if no dueDate OR doneDate <= dueDate
-                boolean onTime = issue.getDueDate() == null || (doneTime != null && !doneTime.toLocalDate().isAfter(issue.getDueDate()));
+                LocalDate doneDateVn = com.pms.backend.util.VnTimeUtils.toVnLocalDate(doneTime);
+                boolean onTime = issue.getDueDate() == null || (doneDateVn != null && !doneDateVn.isAfter(issue.getDueDate()));
                 if (onTime) {
                     totalOnTimeCompletedAll++;
                     if (assigneeId != null) {
@@ -736,7 +737,8 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
                 idto.setCompletedAt(doneTime.atZone(java.time.ZoneId.systemDefault()).toInstant());
             }
 
-            boolean onTime = is.getDueDate() == null || (doneTime != null && !doneTime.toLocalDate().isAfter(is.getDueDate()));
+            LocalDate doneDateVn = com.pms.backend.util.VnTimeUtils.toVnLocalDate(doneTime);
+            boolean onTime = is.getDueDate() == null || (doneDateVn != null && !doneDateVn.isAfter(is.getDueDate()));
             idto.setOnTime(onTime);
 
             issueDtos.add(idto);
@@ -759,8 +761,25 @@ public class ProductivityReportHibernateDao extends BaseHibernateDao {
                     cb.between(wlRoot.get("workDate"), from, to)
             ).orderBy(cb.desc(wlRoot.get("workDate")));
             List<Worklog> memberWorklogs = em().createQuery(wlQuery).getResultList();
+            boolean hasIssueLevelFilter = hasIssueLevelFilters(filter);
+            Set<Long> matchedIssueIds = Collections.emptySet();
+            if (hasIssueLevelFilter) {
+                ProductivityFilterRequest issueFilter = new ProductivityFilterRequest();
+                issueFilter.setFrom(from);
+                issueFilter.setTo(to);
+                issueFilter.setIssueTypes(filter.getIssueTypes());
+                issueFilter.setPriorities(filter.getPriorities());
+                issueFilter.setStatuses(filter.getStatuses());
+                issueFilter.setOverdueOnly(filter.getOverdueOnly());
+                matchedIssueIds = fetchIssuesForExport(projectId, issueFilter).stream()
+                        .map(Issue::getId)
+                        .collect(Collectors.toSet());
+            }
 
             for (Worklog wl : memberWorklogs) {
+                if (hasIssueLevelFilter && (wl.getIssue() == null || !matchedIssueIds.contains(wl.getIssue().getId()))) {
+                    continue;
+                }
                 int spent = wl.getTimeSpentMin() != null ? wl.getTimeSpentMin() : 0;
                 totalLoggedMin += spent;
 

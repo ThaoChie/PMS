@@ -460,6 +460,15 @@ public class CustomFieldServiceTest {
         issue.setProject(project);
         assertThrows(ValidationException.class,
                 () -> customFieldService.validateAndSaveIssueCustomFields(issue, Map.of("muc_do_1", "false"), true));
+
+        // BUG-189: CHECKBOX with required=true and defaultValue="false" must throw ValidationException
+        CreateCustomFieldRequest badCheckbox = new CreateCustomFieldRequest();
+        badCheckbox.setName("Xác nhận");
+        badCheckbox.setFieldKey("xac_nhan_cb");
+        badCheckbox.setType("CHECKBOX");
+        badCheckbox.setRequired(true);
+        badCheckbox.setDefaultValue("false");
+        assertThrows(ValidationException.class, () -> customFieldService.createCustomField(1L, badCheckbox, pmUser));
     }
 }
 

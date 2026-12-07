@@ -70,7 +70,7 @@ public class UserServiceImpl implements IUserService {
         }
         if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
             String trimmedAvatar = request.getAvatarUrl().trim();
-            if (trimmedAvatar.length() > 500) {
+            if (trimmedAvatar.length() > 50000) {
                 throw new com.pms.backend.exception.ValidationException("Đường dẫn ảnh đại diện quá dài");
             }
             user.setAvatarUrl(trimmedAvatar);

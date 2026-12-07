@@ -94,10 +94,12 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         }
 
         String rawType = request.getType() != null ? request.getType().toUpperCase().trim() : "TEXT";
+        boolean isRequired = request.getRequired() != null && request.getRequired();
         NormalizedFieldConfig config = validateAndNormalizeDefinition(
                 rawType,
                 request.getOptions(),
-                request.getDefaultValue()
+                request.getDefaultValue(),
+                isRequired
         );
 
         ProjectCustomField field = new ProjectCustomField(
@@ -153,10 +155,12 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
         String targetType = request.getType() != null
                 ? request.getType().toUpperCase().trim()
                 : field.getType();
+        boolean targetRequired = request.getRequired() != null ? request.getRequired() : Boolean.TRUE.equals(field.getRequired());
         NormalizedFieldConfig config = validateAndNormalizeDefinition(
                 targetType,
                 request.getOptions(),
-                request.getDefaultValue()
+                request.getDefaultValue(),
+                targetRequired
         );
 
         field.setName(trimmedName);
@@ -330,7 +334,7 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
 
     private record NormalizedFieldConfig(String options, String defaultValue) {}
 
-    private NormalizedFieldConfig validateAndNormalizeDefinition(String rawType, String rawOptions, String rawDefaultValue) {
+    private NormalizedFieldConfig validateAndNormalizeDefinition(String rawType, String rawOptions, String rawDefaultValue, boolean isRequired) {
         Set<String> validTypes = Set.of("TEXT", "NUMBER", "DATE", "DROPDOWN", "SELECT", "CHECKBOX");
         if (!validTypes.contains(rawType)) {
             throw new ValidationException("Kiểu dữ liệu trường tùy chỉnh không hợp lệ: " + rawType + ". Các kiểu hỗ trợ: TEXT, NUMBER, DATE, DROPDOWN, CHECKBOX");
@@ -419,6 +423,9 @@ public class CustomFieldServiceImpl implements ICustomFieldService {
                 if ("true".equalsIgnoreCase(trimmedDefault) || "1".equals(trimmedDefault)) {
                     normalizedDefault = "true";
                 } else if ("false".equalsIgnoreCase(trimmedDefault) || "0".equals(trimmedDefault)) {
+                    if (isRequired) {
+                        throw new ValidationException("Trường Hộp kiểm bắt buộc không thể có giá trị mặc định là false");
+                    }
                     normalizedDefault = "false";
                 } else {
                     throw new ValidationException("Giá trị mặc định của trường Hộp kiểm phải là true hoặc false");

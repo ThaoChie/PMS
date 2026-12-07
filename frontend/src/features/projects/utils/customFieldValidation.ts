@@ -157,6 +157,9 @@ export function validateCustomFieldForm(
       if (trimmedDefault !== 'true' && trimmedDefault !== 'false') {
         return 'Giá trị mặc định của trường Hộp kiểm phải là Có hoặc Không';
       }
+      if (form.required && trimmedDefault === 'false') {
+        return 'Trường Hộp kiểm bắt buộc không thể có giá trị mặc định là Không (false)';
+      }
     }
   }
 

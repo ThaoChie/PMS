@@ -116,6 +116,7 @@ export default function App() {
   });
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectAccessError, setProjectAccessError] = useState<{ code: 403 | 404; idOrKey: string } | null>(null);
+  const [checkingProjectAccess, setCheckingProjectAccess] = useState(false);
 
   // Sync route from window.location
   const syncRouteFromLocation = useCallback((projectList = projects) => {
@@ -210,13 +211,14 @@ export default function App() {
       return;
     }
 
-    // 4. Project scoped routes (/projects/:id/(dashboard|settings/members|board|issues|reports|members|settings|workflows|custom-fields))
+    // 4. Project scoped routes (/projects/:id or /projects/:id/(dashboard|settings/members|board|issues|reports|members|settings|workflows|custom-fields))
     const projectSubMatch = pathname.match(
-      /^\/projects\/([^/]+)\/(dashboard|settings\/members|board|issues|reports|members|settings|workflows|workflow|custom-fields)/,
+      /^\/projects\/([^/]+)(?:\/(dashboard|settings\/members|board|issues|reports|members|settings|workflows|workflow|custom-fields))?\/?$/,
     );
     if (projectSubMatch) {
       const projIdOrKey = decodeURIComponent(projectSubMatch[1]);
-      const sub = projectSubMatch[2];
+      const sub = projectSubMatch[2] || 'dashboard';
+      const isListReady = Boolean(projectList) || projectsLoaded;
 
       const listToSearch = projectList || projects;
       const found = listToSearch.find(
@@ -224,29 +226,35 @@ export default function App() {
       );
       if (found) {
         setProjectAccessError(null);
+        setCheckingProjectAccess(false);
         if (!currentProject || String(currentProject.id) !== String(found.id)) {
           setCurrentProject(found);
         }
-      } else if (projectsLoaded) {
-        if (/^\d+$/.test(projIdOrKey)) {
-          projectService
-            .getProject(projIdOrKey)
-            .then((res) => {
-              setProjectAccessError(null);
-              if (res?.data) {
-                setCurrentProject(mapProjectResponseToProject(res.data));
-              }
-            })
-            .catch((err: any) => {
-              const status = err?.response?.status || err?.status;
-              setProjectAccessError({
-                code: status === 403 ? 403 : 404,
-                idOrKey: projIdOrKey,
-              });
+      } else if (!isListReady) {
+        setCheckingProjectAccess(true);
+      } else if (/^\d+$/.test(projIdOrKey)) {
+        setCheckingProjectAccess(true);
+        projectService
+          .getProject(projIdOrKey)
+          .then((res) => {
+            setProjectAccessError(null);
+            if (res?.data) {
+              setCurrentProject(mapProjectResponseToProject(res.data));
+            }
+          })
+          .catch((err: any) => {
+            const status = err?.response?.status || err?.status;
+            setProjectAccessError({
+              code: status === 403 ? 403 : 404,
+              idOrKey: projIdOrKey,
             });
-        } else {
-          setProjectAccessError({ code: 404, idOrKey: projIdOrKey });
-        }
+          })
+          .finally(() => {
+            setCheckingProjectAccess(false);
+          });
+      } else {
+        setCheckingProjectAccess(false);
+        setProjectAccessError({ code: 404, idOrKey: projIdOrKey });
       }
 
       if (sub === 'dashboard') setCurrentScreen('dashboard');
@@ -265,12 +273,15 @@ export default function App() {
       return;
     }
 
+    setProjectAccessError(null);
+    setCheckingProjectAccess(false);
+
     // Fallback: Nếu không match route nào và pathname không rỗng
     if (pathname && pathname !== '/') {
       setCurrentScreen('dashboard');
       return;
     }
-  }, [projects, currentProject, setCurrentProject]);
+  }, [projects, projectsLoaded, currentProject, setCurrentProject]);
 
   // Restore session & sync route on mount
   useEffect(() => {
@@ -617,6 +628,13 @@ export default function App() {
   }
 
   function renderScreen() {
+    if (checkingProjectAccess && !projectAccessError) {
+      return (
+        <div className="h-full flex items-center justify-center p-8 text-xs text-[#6B6B70] bg-white">
+          Đang kiểm tra quyền truy cập dự án…
+        </div>
+      );
+    }
     if (projectAccessError) {
       return (
         <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-white">

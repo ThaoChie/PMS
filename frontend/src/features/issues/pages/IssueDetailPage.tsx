@@ -22,6 +22,7 @@ import { useProjectStore } from '../../../store/projectStore';
 import { issueService } from '../../../services/issueService';
 import { workflowService } from '../../../services/workflowService';
 import { memberService } from '../../../services/memberService';
+import { projectService } from '../../../services/projectService';
 import { mapUserResponseToUser, useAuthStore } from '../../../store/authStore';
 import type { Issue, Role, CustomField } from '../../../types';
 import { ISSUE_PRIORITY_OPTIONS } from '../../../constants/enums';
@@ -94,8 +95,39 @@ export default function IssueDetailPage({
   const [initialCommentCount, setInitialCommentCount] = useState<number>(0);
 
   const currentUser = useAuthStore((s) => s.user);
+  const [fetchedIssueProject, setFetchedIssueProject] = useState<any | null>(null);
   const isSubtask = issue?.type?.toUpperCase() === 'SUB_TASK' || issue?.type === 'Sub-task' || !!issue?.parentId;
-  const issueProject = issue ? (resolveIssueProject(issue, projects) || currentProject) : currentProject;
+  const resolvedStoreProject = issue ? resolveIssueProject(issue, projects) : null;
+  const issueProject = issue
+    ? (resolvedStoreProject ||
+      (fetchedIssueProject && String(fetchedIssueProject.id) === String(issue.projectId)
+        ? fetchedIssueProject
+        : null))
+    : currentProject;
+
+  useEffect(() => {
+    const pid = issue?.projectId;
+    if (!pid || resolvedStoreProject) return;
+    let cancelled = false;
+    projectService
+      .getProject(String(pid))
+      .then((res) => {
+        if (cancelled) return;
+        const raw: any = res?.data;
+        if (raw) {
+          setFetchedIssueProject({
+            ...raw,
+            id: String(raw.id),
+            key: raw.projectKey || raw.key || '',
+            myRole: raw.myRole ? String(raw.myRole).toLowerCase() : undefined,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [issue?.projectId, resolvedStoreProject]);
   const isProjectClosed = issueProject?.status?.toUpperCase() === 'CLOSED';
   const resolvedRole = (
     issueProject?.myRole ||
@@ -1152,8 +1184,9 @@ export default function IssueDetailPage({
                 issueKey={issue.key}
                 estimates={issue.estimates}
                 assigneeId={issue.assignee?.id}
-                role={role}
-                canEdit={canEdit}
+                role={resolvedRole as Role}
+                canEdit={!isProjectClosed}
+                isProjectClosed={isProjectClosed}
                 onChanged={fetchDetail}
               />
             </div>
