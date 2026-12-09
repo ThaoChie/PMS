@@ -1,8 +1,10 @@
 package com.pms.backend.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.pms.backend.enu.TransitionType;
 import com.pms.backend.model.WorkflowTransition;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class WorkflowTransitionDto {
     private Long id;
     private String name;

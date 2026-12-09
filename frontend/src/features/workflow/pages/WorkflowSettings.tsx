@@ -430,8 +430,9 @@ export default function WorkflowSettings() {
 
         const cleanField = t.requiresField && t.requiresField.trim() ? t.requiresField.trim() : null;
         const approval = Boolean(t.isApprovalStep);
+        const { _approvalType, ...cleanTransition } = t as any;
         payloadTransitions.push({
-          ...t,
+          ...cleanTransition,
           requiresField: cleanField,
           requiredFields: cleanField,
           isApprovalStep: approval,

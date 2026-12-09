@@ -128,7 +128,9 @@ export default function IssueDetailPage({
       cancelled = true;
     };
   }, [issue?.projectId, resolvedStoreProject]);
+  const isProjectContextPending = Boolean(issue?.projectId && !issueProject);
   const isProjectClosed = issueProject?.status?.toUpperCase() === 'CLOSED';
+  const isReadOnlyContext = isProjectClosed || isProjectContextPending;
   const resolvedRole = (
     issueProject?.myRole ||
     (currentUser?.role?.toUpperCase() === 'ADMIN' ? 'admin' : undefined) ||
@@ -143,10 +145,10 @@ export default function IssueDetailPage({
   const isCurrentAssignee = Boolean(
     currentUser?.id && String(issue?.assignee?.id) === String(currentUser.id)
   );
-  const canAssign = !isProjectClosed && (isPmOrAdmin || isCurrentAssignee);
-  const canEdit = !isProjectClosed && (isPmOrAdmin || isReporterOrAssignee);
-  const canTransition = !isProjectClosed;
-  const canComment = !isProjectClosed;
+  const canAssign = !isReadOnlyContext && (isPmOrAdmin || isCurrentAssignee);
+  const canEdit = !isReadOnlyContext && (isPmOrAdmin || isReporterOrAssignee);
+  const canTransition = !isReadOnlyContext;
+  const canComment = !isReadOnlyContext;
   const canDelete =
     canEdit &&
     (isPmOrAdmin ||
@@ -605,9 +607,9 @@ export default function IssueDetailPage({
             )}
             <button
               type="button"
-              disabled={actionLoading || isProjectClosed}
+              disabled={actionLoading || isReadOnlyContext}
               onClick={async () => {
-                if (!issue || actionLoading || isProjectClosed) return;
+                if (!issue || actionLoading || isReadOnlyContext) return;
                 const nextWatching = !issue.isWatching;
                 try {
                   if (nextWatching) {
@@ -680,7 +682,7 @@ export default function IssueDetailPage({
             <button
               type="button"
               onClick={() => setShowShareModal(true)}
-              disabled={isProjectClosed}
+              disabled={isReadOnlyContext}
               className="p-1.5 border border-[#E5E5E7] text-[#6B6B70] hover:text-[#1A1A1A] hover:bg-[#F7F7F8] rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               title={isProjectClosed ? "Dự án đã đóng — không thể chia sẻ công việc" : "Chia sẻ issue"}
             >
@@ -1185,7 +1187,7 @@ export default function IssueDetailPage({
                 estimates={issue.estimates}
                 assigneeId={issue.assignee?.id}
                 role={resolvedRole as Role}
-                canEdit={!isProjectClosed}
+                canEdit={!isReadOnlyContext}
                 isProjectClosed={isProjectClosed}
                 onChanged={fetchDetail}
               />
