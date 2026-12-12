@@ -173,7 +173,6 @@ function DateRangeFilterSection({
 export default function AdvancedSearchPanel({
   criteria,
   onChange,
-  projects = [],
   statuses,
   members,
   labels = [],
@@ -189,10 +188,6 @@ export default function AdvancedSearchPanel({
   );
   const combinedDateError = createdDateError || updatedDateError;
 
-  const projectOptions = projects.map((p) => ({
-    value: String(p.id),
-    label: p.key ? `${p.key} - ${p.name}` : p.name,
-  }));
   const statusOptions = statuses.map((s) => ({
     value: String(s.id),
     label: s.name,
@@ -248,16 +243,6 @@ export default function AdvancedSearchPanel({
             className={INPUT_CLASS}
           />
         </div>
-
-        {/* Dự án (chọn nhiều trong phạm vi quyền) */}
-        <CheckboxFilterSection
-          title="Dự án"
-          options={projectOptions}
-          selected={criteria.projectIds}
-          emptyText="Chưa có dự án khả dụng"
-          maxHeightClass="max-h-36"
-          onToggle={(val) => onChange({ projectIds: toggle(criteria.projectIds, val) })}
-        />
 
         {/* Loại công việc (chọn nhiều) */}
         <CheckboxFilterSection
