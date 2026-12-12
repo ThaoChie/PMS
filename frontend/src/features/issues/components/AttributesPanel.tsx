@@ -59,7 +59,7 @@ export default function AttributesPanel({
   return (
     <div className="border border-[#E5E5E7] rounded-lg overflow-hidden bg-white shadow-sm">
       {/* Assignee */}
-      <AttrRow label="Người thực hiện">
+      <AttrRow label="Người thực hiện" required>
         {editingField === 'assignee' && allowAssign && onUpdateField ? (
           <select
             autoFocus
@@ -67,12 +67,16 @@ export default function AttributesPanel({
             onChange={async (e) => {
               const val = e.target.value;
               setEditingField(null);
-              await onUpdateField('assigneeId', val ? Number(val) : null);
+              if (!val) {
+                toast.error('Người thực hiện là bắt buộc, không thể để trống.');
+                return;
+              }
+              await onUpdateField('assigneeId', Number(val));
             }}
             onBlur={() => setEditingField(null)}
             className="w-full text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-1 focus:outline-none"
           >
-            <option value="">-- Chưa phân công --</option>
+            {!issue.assignee?.id && <option value="">-- Chọn người thực hiện --</option>}
             {projectMembers.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -156,7 +160,7 @@ export default function AttributesPanel({
       </AttrRow>
 
       {/* Due Date */}
-      <AttrRow label="Hạn chót">
+      <AttrRow label="Hạn chót" required>
         {editingField === 'dueDate' && canEdit && onUpdateField ? (
           <div className="flex items-center gap-1.5">
             <input
@@ -174,29 +178,20 @@ export default function AttributesPanel({
               onBlur={async (e) => {
                 setEditingField(null);
                 const val = e.target.value;
-                if (val && val !== (issue.dueDate || '') && val < getLocalTodayKey()) {
+                if (!val) {
+                  toast.error('Hạn chót là bắt buộc, không thể để trống.');
+                  return;
+                }
+                if (val !== (issue.dueDate || '') && val < getLocalTodayKey()) {
                   toast.error('Hạn chót phải lớn hơn hoặc bằng ngày hiện tại.');
                   return;
                 }
                 if (val !== (issue.dueDate || '')) {
-                  await onUpdateField('dueDate', val || null);
+                  await onUpdateField('dueDate', val);
                 }
               }}
               className="text-xs text-[#1A1A1A] bg-white border border-[#1A1A1A] rounded px-2 py-0.5 focus:outline-none"
             />
-            {issue.dueDate && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setEditingField(null);
-                  await onUpdateField('dueDate', null);
-                }}
-                className="text-[11px] text-[#E53E3E] hover:underline px-1"
-                title="Xóa hạn chót"
-              >
-                Xóa
-              </button>
-            )}
           </div>
         ) : (
           <button

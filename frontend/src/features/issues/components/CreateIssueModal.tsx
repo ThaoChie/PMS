@@ -312,13 +312,13 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   ))}
                 </select>
               </Field>
-              <Field label="Người thực hiện" optional>
+              <Field label="Người thực hiện" required>
                 <select
                   value={form.assigneeId}
                   onChange={(e) => set('assigneeId', e.target.value)}
                   className={selectCls}
                 >
-                  <option value="">Chưa phân công</option>
+                  <option value="">-- Chọn người thực hiện --</option>
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
@@ -357,7 +357,7 @@ export default function CreateIssueModal({ onClose, onSubmitSuccess }: CreateIss
                   className={`${inputCls} bg-[#F7F7F8] text-[#6B6B70] cursor-not-allowed`}
                 />
               </Field>
-              <Field label="Hạn chót" optional>
+              <Field label="Hạn chót" required>
                 <input
                   type="date"
                   value={form.dueDate}

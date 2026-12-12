@@ -461,6 +461,14 @@ export default function IssueDetailPage({
       setErrorMessage('Tên công việc không được vượt quá 255 ký tự.');
       return;
     }
+    if (!editForm.assigneeId) {
+      setErrorMessage('Vui lòng chọn người thực hiện.');
+      return;
+    }
+    if (!editForm.dueDate) {
+      setErrorMessage('Vui lòng chọn hạn chót.');
+      return;
+    }
     if (editForm.dueDate && editForm.dueDate !== (issue.dueDate || '') && editForm.dueDate < getLocalTodayKey()) {
       setErrorMessage('Hạn chót phải lớn hơn hoặc bằng ngày hiện tại.');
       return;
@@ -817,21 +825,27 @@ export default function IssueDetailPage({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">Người thực hiện</label>
+                    <label className="flex items-center gap-1 text-xs font-semibold text-[#1A1A1A] mb-1.5">
+                      <span>Người thực hiện</span>
+                      <span className="text-[#E53E3E] font-bold">*</span>
+                    </label>
                     <select
                       value={editForm.assigneeId}
                       disabled={!canAssign}
                       onChange={(e) => setEditForm((f) => ({ ...f, assigneeId: e.target.value }))}
                       className="w-full px-3 py-2 border border-[#E5E5E7] rounded-lg text-xs text-[#1A1A1A] bg-white focus:outline-none focus:border-[#1A1A1A] disabled:bg-[#F7F7F8] disabled:text-[#6B6B70] disabled:cursor-not-allowed"
                     >
-                      <option value="">Chưa phân công</option>
+                      {!editForm.assigneeId && <option value="">-- Chọn người thực hiện --</option>}
                       {projectMembers.map((m) => (
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#1A1A1A] mb-1.5">Hạn chót</label>
+                    <label className="flex items-center gap-1 text-xs font-semibold text-[#1A1A1A] mb-1.5">
+                      <span>Hạn chót</span>
+                      <span className="text-[#E53E3E] font-bold">*</span>
+                    </label>
                     <input
                       type="date"
                       value={editForm.dueDate}

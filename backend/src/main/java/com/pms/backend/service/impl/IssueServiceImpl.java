@@ -117,6 +117,12 @@ public class IssueServiceImpl implements IIssueService {
         if (request.getType() == null) {
             throw new ValidationException("Issue type is required");
         }
+        if (request.getAssigneeId() == null || request.getAssigneeId() <= 0) {
+            throw new ValidationException("Người thực hiện là bắt buộc");
+        }
+        if (request.getDueDate() == null) {
+            throw new ValidationException("Hạn chót là bắt buộc");
+        }
 
         // Parse estimates
         int origEst = request.getOriginalEstimateMin() != null ? request.getOriginalEstimateMin() : 0;
@@ -439,7 +445,7 @@ public class IssueServiceImpl implements IIssueService {
             issue.setPriority(request.getPriority());
         }
         if (Boolean.TRUE.equals(request.getClearDueDate())) {
-            issue.setDueDate(null);
+            throw new ValidationException("Hạn chót là bắt buộc, không thể để trống");
         } else if (request.getDueDate() != null) {
             LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
             if (!request.getDueDate().equals(issue.getDueDate()) && request.getDueDate().isBefore(today)) {
@@ -457,7 +463,10 @@ public class IssueServiceImpl implements IIssueService {
         // Assignee change (UC006: chỉ PM/Admin hoặc Người thực hiện hiện tại mới có quyền phân công)
         boolean clearingAssignee = Boolean.TRUE.equals(request.getClearAssignee())
                 || (request.getAssigneeId() != null && request.getAssigneeId() <= 0);
-        boolean settingAssignee = !clearingAssignee && request.getAssigneeId() != null && request.getAssigneeId() > 0;
+        if (clearingAssignee) {
+            throw new ValidationException("Người thực hiện là bắt buộc, không thể để trống");
+        }
+        boolean settingAssignee = request.getAssigneeId() != null && request.getAssigneeId() > 0;
         boolean assigneeChanged = (clearingAssignee && issue.getAssignee() != null)
                 || (settingAssignee && (issue.getAssignee() == null || !request.getAssigneeId().equals(issue.getAssignee().getId())));
         if (assigneeChanged && currentUser != null) {
@@ -661,7 +670,7 @@ public class IssueServiceImpl implements IIssueService {
         String oldAssigneeName = issue.getAssignee() != null ? issue.getAssignee().getFullName() : "Chưa phân công";
 
         if (assigneeId == null || assigneeId <= 0) {
-            issue.setAssignee(null);
+            throw new ValidationException("Người thực hiện là bắt buộc, không thể để trống");
         } else {
             User assignee = userRepository.findById(assigneeId)
                     .orElseThrow(() -> new ResourceNotFoundException("User not found"));

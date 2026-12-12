@@ -95,6 +95,8 @@ public class IssueServiceTest {
         CreateIssueRequest req = new CreateIssueRequest();
         req.setSummary("Invalid estimates issue");
         req.setType(IssueType.TASK);
+        req.setAssigneeId(1L);
+        req.setDueDate(LocalDate.now().plusDays(1));
         req.setOriginalEstimateMin(60);
         req.setRemainingEstimateMin(120);
 
@@ -113,6 +115,8 @@ public class IssueServiceTest {
         CreateIssueRequest req = new CreateIssueRequest();
         req.setSummary("Subtask of subtask");
         req.setType(IssueType.SUB_TASK);
+        req.setAssigneeId(1L);
+        req.setDueDate(LocalDate.now().plusDays(1));
         req.setParentId(2L);
 
         Issue parentSubtask = new Issue();
@@ -121,6 +125,8 @@ public class IssueServiceTest {
         parentSubtask.setProject(project);
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(memberRepository.existsByProjectIdAndUserId(1L, user.getId())).thenReturn(true);
         when(issueRepository.findById(2L)).thenReturn(Optional.of(parentSubtask));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> {
@@ -135,6 +141,7 @@ public class IssueServiceTest {
         CreateIssueRequest req = new CreateIssueRequest();
         req.setSummary("Past due date");
         req.setType(IssueType.BUG);
+        req.setAssigneeId(1L);
         req.setDueDate(LocalDate.now().minusDays(1));
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
@@ -272,10 +279,13 @@ public class IssueServiceTest {
         req.setSummary("Bug with custom fields");
         req.setType(IssueType.BUG);
         req.setPriority(Priority.MEDIUM);
+        req.setAssigneeId(1L);
         req.setDueDate(LocalDate.now().plusDays(1));
         req.setCustomFields(java.util.Map.of("env", "Prod"));
 
         when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(memberRepository.existsByProjectIdAndUserId(1L, user.getId())).thenReturn(true);
         when(statusRepository.findFirstByProjectIdAndIsInitialTrueOrderByPositionAscIdAsc(1L))
                 .thenReturn(Optional.of(todoStatus));
         when(keyGenerator.generateNextKey(1L, "TEST")).thenReturn("TEST-101");
@@ -582,10 +592,10 @@ public class IssueServiceTest {
         assertEquals("Updated Summary", updated.getSummary());
         assertEquals(150, issue.getOriginalEstimateMin());
 
-        // 3. assignIssue
+        // 3. assignIssue (null assignee must be rejected)
         issueService.assignIssue("PROJ1-500", 200L, user);
-        issueService.assignIssue("PROJ1-500", null, user);
-        assertNull(issue.getAssignee());
+        assertThrows(ValidationException.class, () -> issueService.assignIssue("PROJ1-500", null, user));
+        assertNotNull(issue.getAssignee());
 
         // 4. linkIssue
         assertThrows(ValidationException.class,
@@ -642,9 +652,15 @@ public class IssueServiceTest {
         when(labelRepository.findByProjectIdAndName(1L, "urgent")).thenReturn(Optional.empty());
         when(labelRepository.save(any(com.pms.backend.model.Label.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        UpdateIssueRequest clearDueReq = new UpdateIssueRequest();
+        clearDueReq.setClearDueDate(true);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("PROJ1-600", clearDueReq, user));
+
+        UpdateIssueRequest clearAssigneeReq = new UpdateIssueRequest();
+        clearAssigneeReq.setClearAssignee(true);
+        assertThrows(ValidationException.class, () -> issueService.updateIssue("PROJ1-600", clearAssigneeReq, user));
+
         UpdateIssueRequest req = new UpdateIssueRequest();
-        req.setClearDueDate(true);
-        req.setClearAssignee(true);
         req.setOriginalEstimateMin(120);
         req.setRemainingEstimateMin(60);
         req.setLabels(java.util.List.of("backend", "urgent"));
@@ -858,6 +874,14 @@ public class IssueServiceTest {
         assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
 
         r1.setEstimates(null);
+        r1.setDueDate(null);
+        r1.setAssigneeId(1L);
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user)); // missing dueDate
+
+        r1.setDueDate(LocalDate.now().plusDays(1));
+        r1.setAssigneeId(null);
+        assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user)); // missing assigneeId
+
         r1.setAssigneeId(99L);
         User nonMember = new User();
         nonMember.setId(99L);
@@ -865,7 +889,9 @@ public class IssueServiceTest {
         when(memberRepository.existsByProjectIdAndUserId(1L, 99L)).thenReturn(false);
         assertThrows(BusinessException.class, () -> issueService.createIssue(1L, r1, user));
 
-        r1.setAssigneeId(null);
+        r1.setAssigneeId(1L);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(memberRepository.existsByProjectIdAndUserId(1L, user.getId())).thenReturn(true);
         r1.setType(IssueType.SUB_TASK);
         assertThrows(ValidationException.class, () -> issueService.createIssue(1L, r1, user));
 
@@ -1093,16 +1119,22 @@ public class IssueServiceTest {
 
         // Cross-project parent/epic on createIssue
         when(projectRepository.findById(1L)).thenReturn(Optional.of(project));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(memberRepository.existsByProjectIdAndUserId(1L, user.getId())).thenReturn(true);
         when(issueRepository.findById(902L)).thenReturn(Optional.of(epicInProj2));
         CreateIssueRequest crossParentReq = new CreateIssueRequest();
         crossParentReq.setSummary("Cross parent");
         crossParentReq.setType(IssueType.SUB_TASK);
+        crossParentReq.setAssigneeId(1L);
+        crossParentReq.setDueDate(LocalDate.now().plusDays(1));
         crossParentReq.setParentId(902L);
         assertThrows(BusinessException.class, () -> issueService.createIssue(1L, crossParentReq, user));
 
         CreateIssueRequest crossEpicReq = new CreateIssueRequest();
         crossEpicReq.setSummary("Cross epic");
         crossEpicReq.setType(IssueType.TASK);
+        crossEpicReq.setAssigneeId(1L);
+        crossEpicReq.setDueDate(LocalDate.now().plusDays(1));
         crossEpicReq.setEpicId(902L);
         assertThrows(BusinessException.class, () -> issueService.createIssue(1L, crossEpicReq, user));
     }
